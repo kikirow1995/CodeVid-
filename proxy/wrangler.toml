@@ -1,0 +1,14 @@
+# CodeVid Studio CORS relay — deploy with `npx wrangler deploy` from this folder.
+name = "codevid-relay"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[vars]
+# Origins (scheme + host, no trailing slash) allowed to use the relay, comma-separated.
+# Example: "https://your-name.github.io, http://localhost:5173"
+ALLOWED_ORIGINS = "https://your-name.github.io"
+
+# Keep Workers Logs off: the relay sees API keys in request headers and must not record requests.
+[observability]
+enabled = false

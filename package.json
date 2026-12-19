@@ -1,0 +1,42 @@
+{
+  "name": "codevid-studio",
+  "private": true,
+  "version": "1.0.0",
+  "description": "CodeVid Studio — a phone-first Claude-powered studio for videos, graphics, scenes, movies and games.",
+  "type": "module",
+  "scripts": {
+    "dev": "npm run build:runtime && vite",
+    "build": "npm run build:runtime && vite build",
+    "build:runtime": "node runtime/build.mjs",
+    "build:artifact": "npm run build:runtime && vite build --mode artifact",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p runtime/tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "node tests/e2e/run.mjs",
+    "test:e2e:app": "node scripts/e2e-app-core.mjs",
+    "test:e2e:preview": "node tests/e2e/preview/run.mjs",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "@fontsource-variable/space-grotesk": "^5.3.1",
+    "@preact/signals": "^2.12.0",
+    "acorn": "^8.19.2",
+    "idb": "^8.0.4",
+    "lucide-preact": "^1.94.0",
+    "preact": "^10.29.8"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.28.0",
+    "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^24.0.0",
+    "@types/three": "^0.187.0",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "mediabunny": "^1.66.8",
+    "three": "^0.187.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,46 @@
+/* Action menus (bottom-sheet lists) — shared by the studio and the shortcuts library. */
+.sd-menu {
+  display: grid;
+  margin: 0 calc(-1 * var(--s-2));
+}
+.sd-menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  min-height: 52px;
+  padding: var(--s-2) var(--s-3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.sd-menu__item > svg {
+  flex: none;
+  color: var(--muted);
+}
+.sd-menu__item:hover:not(:disabled),
+.sd-menu__item:focus-visible {
+  background: var(--raised);
+}
+.sd-menu__item:active:not(:disabled) {
+  background: var(--raised-2);
+}
+.sd-menu__item:disabled {
+  opacity: 0.45;
+}
+.sd-menu__item--danger,
+.sd-menu__item--danger > svg {
+  color: var(--danger);
+}
+.sd-menu__text {
+  display: grid;
+  min-width: 0;
+}
+.sd-menu__label {
+  font-weight: 600;
+}
+.sd-menu__desc {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}

@@ -1,0 +1,113 @@
+/** First run: welcome → connect Claude → optional media providers → finish. Keyboard-safe, 320 px to tablets. */
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { ArrowRight, ChevronLeft } from 'lucide-preact';
+import { actions } from '../../app/actions';
+import { connectionState, inClaudeApp, route, settings } from '../../app/state';
+import { Button, cx } from '../kit';
+import { attempt, tick } from '../shell/guard';
+import { navigate } from '../shell/navigation';
+import { prefersReducedMotion } from '../shell/platform';
+import { ConnectStep } from './ConnectStep';
+import { FinishStep } from './FinishStep';
+import { clampStep, footerFor, isConnected, STEPS, type StepId } from './flow';
+import { MediaStep } from './MediaStep';
+import { WelcomeStep } from './WelcomeStep';
+import './onboarding.css';
+
+const STEP_NAMES: Record<StepId, string> = { welcome: 'Welcome', connect: 'Connect Claude', media: 'Media providers', finish: 'Finish' };
+
+export function OnboardingScreen() {
+  const [index, setIndex] = useState(0);
+  const [direction, setDirection] = useState<'forward' | 'back'>('forward');
+  const [finishing, setFinishing] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  const step = STEPS[index];
+  const s = settings.value;
+  const connected = isConnected(s, connectionState.value.status, inClaudeApp.value);
+  const providerKeys = Object.values(s.providers.keys).filter(Boolean).length;
+  const footer = footerFor(step, { connected, providerKeys });
+
+  // New step: back to the top, and move focus to its heading for screen readers.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    const heading = body.current?.querySelector<HTMLElement>('.ob-title');
+    if (index > 0) heading?.focus({ preventScroll: true });
+  }, [index]);
+
+  // Keep a focused field visible above the keyboard and the fixed footer.
+  useEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const onFocus = (e: FocusEvent) => {
+      const target = e.target as HTMLElement;
+      if (!target.matches('input, textarea')) return;
+      setTimeout(() => target.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }), 320);
+    };
+    el.addEventListener('focusin', onFocus);
+    return () => el.removeEventListener('focusin', onFocus);
+  }, []);
+
+  const go = (to: number) => {
+    const next = clampStep(to);
+    if (next === index) return;
+    tick('light');
+    setDirection(next > index ? 'forward' : 'back');
+    setIndex(next);
+  };
+
+  const finish = async () => {
+    if (finishing) return;
+    setFinishing(true);
+    tick('success');
+    await attempt(() => actions.completeOnboarding(), "Couldn't finish setting up");
+    setFinishing(false);
+    // completeOnboarding normally routes to Projects; make sure we never stay here.
+    if (route.value.name === 'onboarding' && settings.value.onboarded) navigate({ name: 'projects' }, { replace: true });
+  };
+
+  const primary = () => (step === 'finish' ? void finish() : go(index + 1));
+
+  return (
+    <div class="ob-screen">
+      <header class="ob-top">
+        <div class="ob-top__inner">
+          {footer.back ? (
+            <button type="button" class="ob-back" onClick={() => go(index - 1)} aria-label="Back">
+              <ChevronLeft size={22} aria-hidden="true" />
+            </button>
+          ) : (
+            <span class="ob-back ob-back--placeholder" aria-hidden="true" />
+          )}
+          <div class="ob-dots" role="progressbar" aria-label="Setup progress" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={index + 1} aria-valuetext={`Step ${index + 1} of ${STEPS.length}: ${STEP_NAMES[step]}`}>
+            {STEPS.map((id, i) => (
+              <span key={id} class={cx('ob-dot', i === index && 'ob-dot--active', i < index && 'ob-dot--done')} />
+            ))}
+          </div>
+          <span class="ob-back ob-back--placeholder" aria-hidden="true" />
+        </div>
+      </header>
+
+      <main class="ob-body" ref={body}>
+        <div key={step} class={cx('ob-pane', `ob-pane--${direction}`)}>
+          {step === 'welcome' && <WelcomeStep />}
+          {step === 'connect' && <ConnectStep />}
+          {step === 'media' && <MediaStep />}
+          {step === 'finish' && <FinishStep />}
+        </div>
+      </main>
+
+      <footer class="ob-foot">
+        <div class="ob-foot__inner">
+          {footer.back && (
+            <Button size="lg" variant="ghost" onClick={() => go(index - 1)} class="ob-foot__back">
+              Back
+            </Button>
+          )}
+          <Button size="lg" variant={footer.emphasis} block iconEnd={step === 'welcome' || step === 'finish' ? ArrowRight : undefined} loading={finishing} onClick={primary}>
+            {footer.primary}
+          </Button>
+        </div>
+      </footer>
+    </div>
+  );
+}

@@ -1,0 +1,296 @@
+/* ───────────── Composer ───────────── */
+.sd-composer-wrap {
+  flex: none;
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-2) calc(var(--s-3) + var(--safe-right)) max(var(--s-2), var(--safe-bottom)) calc(var(--s-3) + var(--safe-left));
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 92%, transparent);
+  -webkit-backdrop-filter: saturate(160%) blur(16px);
+  backdrop-filter: saturate(160%) blur(16px);
+}
+/* The keyboard covers the home indicator: no safe-area padding while it is open. */
+.sd-studio[data-keyboard] .sd-composer-wrap {
+  padding-bottom: var(--s-2);
+}
+.sd-composer-wrap > * {
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+}
+.sd-composer__notice {
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3);
+}
+.sd-composer {
+  display: grid;
+  gap: 2px;
+  padding: 6px 6px 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 22px;
+  background: var(--surface);
+  transition: border-color var(--dur-1);
+}
+.sd-composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
+}
+.sd-composer .k-textarea {
+  min-height: 40px;
+  padding: 8px 10px 4px;
+  border: 0;
+  background: transparent;
+  line-height: 1.4;
+}
+.sd-composer .k-textarea:focus {
+  border: 0;
+}
+.sd-composer__attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 2px 4px;
+}
+.sd-attach--busy {
+  padding: 0 10px;
+  color: var(--muted);
+}
+.sd-composer__bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.sd-composer__grow {
+  flex: 1;
+}
+.sd-prefs-chip {
+  position: relative;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  transition: color var(--dur-1), border-color var(--dur-1);
+}
+.sd-prefs-chip::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+.sd-prefs-chip:hover {
+  color: var(--text);
+}
+.sd-prefs-chip > svg {
+  flex: none;
+}
+.sd-prefs-chip__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sd-prefs-chip--custom {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.sd-send {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  transition: background var(--dur-1), transform var(--dur-1) var(--ease), opacity var(--dur-1);
+}
+.sd-send::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+}
+.sd-send:active:not(:disabled) {
+  transform: scale(0.92);
+}
+.sd-send:disabled {
+  background: var(--raised-2);
+  color: var(--faint);
+  cursor: not-allowed;
+}
+.sd-send--stop {
+  background: var(--text);
+  color: var(--ink);
+}
+
+/* ───────────── Run settings sheet ───────────── */
+.sd-prefs {
+  display: grid;
+  gap: var(--s-5);
+}
+.sd-prefs__section {
+  display: grid;
+  gap: var(--s-2);
+}
+.sd-prefs__label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sd-prefs__label {
+  font-family: var(--font);
+  font-size: var(--fs-sm);
+  font-weight: 650;
+}
+.sd-prefs__hint {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.sd-prefs__foot {
+  position: sticky;
+  bottom: calc(-1 * var(--s-5));
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-2);
+  margin: 0 calc(-1 * var(--s-5)) calc(-1 * var(--s-5));
+  padding: var(--s-3) var(--s-5) var(--s-4);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.sd-kinds {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-2);
+}
+.sd-kind {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  min-height: 68px;
+  padding: var(--s-2) 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--raised);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  transition: all var(--dur-1) var(--ease);
+}
+.sd-kind[aria-checked='true'] {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.sd-kind[aria-checked='true'] > svg {
+  color: var(--accent);
+}
+
+.sd-styles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-2);
+}
+@media (min-width: 480px) {
+  .sd-styles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.sd-style {
+  display: grid;
+  gap: 5px;
+  padding: 4px 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--raised);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-align: center;
+  transition: all var(--dur-1) var(--ease);
+}
+.sd-style[aria-checked='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  color: var(--text);
+}
+.sd-style__swatch {
+  display: block;
+  height: 40px;
+  border-radius: 8px;
+}
+.sd-style__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* style swatches — tiny moodboards in CSS */
+.sd-swatch--auto {
+  background: conic-gradient(from 200deg at 50% 50%, #ff4f3f, #ffb020, #3ddc84, #2ec4b6, #6b7cff, #c86bff, #ff4f3f);
+}
+.sd-swatch--cinematic {
+  background: linear-gradient(180deg, #000 0 14%, transparent 14% 86%, #000 86%), linear-gradient(120deg, #0f4c5c 0%, #1b6f7c 40%, #e3a857 75%, #f26b38 100%);
+}
+.sd-swatch--photoreal {
+  background: radial-gradient(60% 70% at 70% 30%, #fde7c2 0%, transparent 60%), linear-gradient(180deg, #8fb7d9 0%, #c9d7c3 55%, #6b7f4f 56%, #445c33 100%);
+}
+.sd-swatch--cartoon {
+  background: radial-gradient(circle at 30% 40%, #ffd23f 0 18%, transparent 19%), radial-gradient(circle at 70% 60%, #ff5d8f 0 20%, transparent 21%), #3ec1ff;
+}
+.sd-swatch--anime {
+  background: radial-gradient(40% 50% at 75% 35%, #fff4 0%, transparent 70%), linear-gradient(180deg, #7fc8ff 0%, #b9e2ff 45%, #ffb7d5 100%);
+}
+.sd-swatch--3d-animated {
+  background: radial-gradient(circle at 40% 35%, #fff 0 6%, #ffb3c7 7% 30%, transparent 31%), radial-gradient(circle at 68% 62%, #c4b5ff 0 22%, transparent 23%), linear-gradient(160deg, #ffe9c7, #ffd1dc);
+}
+.sd-swatch--claymation {
+  background: radial-gradient(circle at 35% 45%, #e0794b 0 22%, transparent 23%), radial-gradient(circle at 68% 55%, #6aa56b 0 20%, transparent 21%), linear-gradient(135deg, #d8b48a, #b98d5e);
+}
+.sd-swatch--pixel-art {
+  background: conic-gradient(#ff4f3f 25%, #1d2b53 0 50%, #ff4f3f 0 75%, #1d2b53 0) 0 0 / 10px 10px, #1d2b53;
+}
+.sd-swatch--low-poly {
+  background: linear-gradient(120deg, #2a9d8f 0 33%, transparent 33%), linear-gradient(240deg, #e9c46a 0 30%, transparent 30%), linear-gradient(60deg, #264653 0 50%, #f4a261 50%);
+}
+.sd-swatch--watercolor {
+  background: radial-gradient(45% 55% at 30% 40%, #8ecae6cc 0%, transparent 70%), radial-gradient(45% 55% at 70% 60%, #ffb4a2cc 0%, transparent 70%), #fdf8ef;
+}
+.sd-swatch--comic {
+  background: radial-gradient(#0003 20%, transparent 22%) 0 0 / 6px 6px, linear-gradient(135deg, #ffde59 0 50%, #ff3c38 50%);
+}
+.sd-swatch--noir {
+  background: repeating-linear-gradient(100deg, #0000 0 10px, #fff1 10px 12px), linear-gradient(180deg, #2b2b2b, #050505);
+}
+.sd-swatch--cyberpunk {
+  background: linear-gradient(0deg, #ff2fa2 0 2px, transparent 2px) 0 0 / 100% 8px, linear-gradient(160deg, #1a0033 0%, #4a00e0 55%, #00f0ff 100%);
+}
+.sd-swatch--retro-vhs {
+  background: repeating-linear-gradient(0deg, #0003 0 1px, transparent 1px 3px), linear-gradient(90deg, #ff006e, #fb5607, #ffbe0b, #3a86ff);
+}
+.sd-swatch--minimal {
+  background: radial-gradient(circle at 60% 50%, #111 0 14%, transparent 15%), #f3f1ec;
+}
+.sd-swatch--vaporwave {
+  background: linear-gradient(180deg, transparent 55%, #2de2e6 55% 57%, transparent 57%), linear-gradient(180deg, #ff6ad5 0%, #c774e8 40%, #ad8cff 60%, #8795e8 100%);
+}
+.sd-swatch--storybook {
+  background: radial-gradient(circle at 70% 30%, #fff6d5 0 14%, transparent 15%), linear-gradient(180deg, #a5d1e6 0%, #e9dcc0 60%, #8db580 61%, #6c9a63 100%);
+}
+.sd-swatch--sketch {
+  background: repeating-linear-gradient(45deg, #0000 0 5px, #3335 5px 6px), repeating-linear-gradient(-45deg, #0000 0 7px, #3333 7px 8px), #f6f4ef;
+}

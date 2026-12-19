@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>CodeVid Studio</title>
+  <rect id="bg" width="512" height="512" rx="112" fill="#0b0c10"/>
+  <g id="glyph">
+    <path d="M160 140 L160 388 L376 264 Z" fill="#ff4f3f" stroke="#ff4f3f" stroke-width="64" stroke-linejoin="round"/>
+    <path d="M380 56 C390 102 402 114 448 124 C402 134 390 146 380 192 C370 146 358 134 312 124 C358 114 370 102 380 56 Z" fill="#fff3f0"/>
+  </g>
+</svg>

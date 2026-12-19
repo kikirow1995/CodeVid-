@@ -1,0 +1,235 @@
+/* ───────────── Code tab ───────────── */
+.sd-files {
+  display: grid;
+  gap: var(--s-3);
+}
+.sd-files__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.sd-files__meta {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.sd-files__list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+.sd-file {
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+}
+.sd-file + .sd-file {
+  border-top: 1px solid var(--line);
+}
+.sd-file__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 58px;
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4);
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.sd-file__main:hover {
+  background: var(--raised);
+}
+.sd-file__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--raised-2);
+  color: var(--muted);
+}
+.sd-file__icon--js {
+  background: rgba(255, 214, 10, 0.12);
+  color: #ffd60a;
+}
+.sd-file__icon--html {
+  background: rgba(255, 120, 70, 0.13);
+  color: #ff8a5c;
+}
+.sd-file__icon--css {
+  background: rgba(100, 160, 255, 0.13);
+  color: #79a8ff;
+}
+.sd-file__icon--json {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+.sd-file__text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.sd-file__path {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.sd-file__sub {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.sd-dot {
+  flex: none;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+/* editor view */
+.sd-code {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sd-code__bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: 52px;
+  padding: 0 calc(var(--s-3) + var(--safe-right)) 0 calc(var(--s-1) + var(--safe-left));
+  border-bottom: 1px solid var(--line);
+}
+.sd-code__name {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.sd-code__path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  font-weight: 650;
+}
+.sd-code__state {
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+}
+.sd-code__notice {
+  flex: none;
+  padding: var(--s-2) var(--s-3) 0;
+}
+.sd-code__errors {
+  flex: none;
+  display: grid;
+  padding: var(--s-2) var(--s-3) 0;
+}
+.sd-code__err {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  min-height: 40px;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  text-align: left;
+}
+.sd-code__err > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--danger);
+}
+
+.sd-editor {
+  --sd-code-fs: 16px; /* ≥16px stops iOS zooming into the textarea */
+  --sd-code-lh: 24px;
+  --sd-code-pad: 10px;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  margin: var(--s-2) 0 0;
+  border-top: 1px solid var(--line);
+  background: #0e1014;
+}
+@media (pointer: fine) {
+  .sd-editor {
+    --sd-code-fs: 13px;
+    --sd-code-lh: 20px;
+  }
+}
+.sd-editor__gutter {
+  position: relative;
+  flex: none;
+  width: 44px;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  background: #0b0d10;
+}
+.sd-editor__numbers {
+  position: relative;
+  padding: var(--sd-code-pad) 8px var(--sd-code-pad) 0;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: calc(var(--sd-code-fs) * 0.78);
+  line-height: var(--sd-code-lh);
+  text-align: right;
+  white-space: pre;
+  will-change: transform;
+}
+.sd-editor__mark {
+  position: absolute;
+  left: 0;
+  width: 3px;
+  height: var(--sd-code-lh);
+  border-radius: 0 2px 2px 0;
+  background: var(--danger);
+}
+.sd-editor__input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: var(--sd-code-pad) var(--s-3) calc(var(--sd-code-pad) + var(--safe-bottom));
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: #d7dde8;
+  caret-color: var(--accent);
+  font-family: var(--mono);
+  font-size: var(--sd-code-fs);
+  line-height: var(--sd-code-lh);
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.sd-editor--readonly .sd-editor__input {
+  color: var(--muted);
+}

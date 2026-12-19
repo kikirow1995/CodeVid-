@@ -1,0 +1,311 @@
+/* ───────────── Export sheet ───────────── */
+.sd-export {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-6);
+}
+.sd-export__empty {
+  margin: 0;
+  padding: var(--s-4);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh);
+  text-align: center;
+}
+.sd-export__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-4);
+}
+.sd-export__note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: var(--lh);
+  text-align: center;
+}
+
+/* method cards */
+.sd-export__methods {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-2);
+}
+.sd-method {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-height: 92px;
+  padding: var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+}
+.sd-method--on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.sd-method:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.sd-method:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--focus);
+}
+.sd-method__top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sd-method__top svg {
+  flex: none;
+  color: var(--muted);
+}
+.sd-method--on .sd-method__top svg {
+  color: var(--accent);
+}
+.sd-method__title {
+  font-weight: 650;
+  font-size: var(--fs-md);
+}
+.sd-method__tag {
+  margin-top: -2px;
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.sd-method--on .sd-method__tag {
+  color: var(--accent);
+}
+.sd-method__desc {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.sd-export__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-3);
+}
+.sd-export__field {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.sd-export__field .k-segmented {
+  width: 100%;
+}
+.sd-export__label {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+}
+.sd-export__hint {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+.sd-export__go {
+  display: grid;
+  gap: var(--s-2);
+  justify-items: center;
+  padding-top: var(--s-1);
+}
+.sd-export__summary {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* progress */
+.sd-export__progress {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-3);
+  padding: var(--s-4) 0 var(--s-2);
+  text-align: center;
+}
+.sd-export__ring {
+  --p: 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: conic-gradient(var(--accent) calc(var(--p) * 360deg), var(--raised-2) 0);
+  transition: background 0.3s linear;
+}
+.sd-export__ring::before {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: var(--raised);
+}
+.sd-export__ring span {
+  position: relative;
+  font-family: var(--font-display);
+  font-size: var(--fs-2xl);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.sd-export__stage {
+  font-weight: 600;
+}
+.sd-export__bar {
+  width: 100%;
+}
+.sd-export__times {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.sd-export__progress .k-btn {
+  min-height: var(--tap);
+}
+
+/* result */
+.sd-export__result {
+  display: grid;
+  gap: var(--s-3);
+}
+.sd-export__video {
+  max-height: 52vh;
+  margin: 0 auto;
+  max-width: 100%;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: #000;
+  border: 1px solid var(--line);
+}
+.sd-export__video video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: 52vh;
+  object-fit: contain;
+}
+.sd-export__file {
+  display: grid;
+  gap: 2px;
+  text-align: center;
+  font-size: var(--fs-sm);
+}
+.sd-export__filename {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* other formats */
+.sd-export__other,
+.sd-export__recent {
+  display: grid;
+  gap: var(--s-2);
+}
+.sd-export__other .sd-section-title,
+.sd-export__recent .sd-section-title {
+  margin-bottom: 0;
+}
+.sd-export__alt {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.sd-export__alt:active:not(:disabled) {
+  background: var(--raised-2);
+}
+.sd-export__alt:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.sd-export__alt:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--focus);
+}
+.sd-export__alt-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-sm);
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+.sd-export__alt-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.sd-export__alt-title {
+  font-weight: 600;
+}
+.sd-export__alt-desc {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+.sd-export__alt-go {
+  flex: none;
+  color: var(--muted);
+}
+.sd-export__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.sd-export__row > svg {
+  flex: none;
+  color: var(--muted);
+}
+.sd-export__row-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  font-size: var(--fs-sm);
+}
+.sd-export__row-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sd-export__row-text .sd-muted {
+  font-size: var(--fs-xs);
+}
+.sd-export__row .k-btn {
+  min-height: 40px;
+}

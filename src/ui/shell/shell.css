@@ -1,0 +1,732 @@
+/* ───────────── App frame & screen transitions ───────────── */
+.sh-app {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.sh-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  /* opacity only: transforms would re-parent position:fixed descendants during the animation */
+  animation: sh-fade-in var(--dur-2) var(--ease) backwards;
+}
+.sh-screen--tab {
+  padding-bottom: calc(var(--tabbar-h) + var(--safe-bottom) + var(--sh-dock-h, 0px) + var(--s-4));
+}
+.sh-screen--push {
+  animation-duration: var(--dur-3);
+}
+@keyframes sh-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ───────────── Brand ───────────── */
+.sh-wordmark {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.sh-wordmark__studio {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* ───────────── Boot splash ───────────── */
+.sh-splash {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-4);
+  padding: var(--safe-top) var(--s-6) var(--safe-bottom);
+  background: radial-gradient(120% 70% at 50% 40%, #1b1013 0%, var(--ink) 62%);
+}
+.sh-splash__stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 160px;
+  height: 160px;
+}
+.sh-splash__glow {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 79, 63, 0.38) 0%, rgba(255, 79, 63, 0) 66%);
+  animation: sh-glow 2.4s ease-in-out infinite;
+}
+.sh-splash__mark {
+  position: relative;
+  filter: drop-shadow(0 14px 32px rgba(255, 79, 63, 0.35));
+  animation: sh-mark-in 640ms var(--ease) backwards;
+}
+.sh-splash__mark .sh-brand__play {
+  transform-box: fill-box;
+  transform-origin: 40% 50%;
+  animation: sh-play 2.4s ease-in-out infinite;
+}
+.sh-splash__name {
+  font-size: var(--fs-xl);
+  animation: sh-fade-up 640ms 140ms var(--ease) backwards;
+}
+.sh-splash__bar {
+  width: 120px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--raised-2);
+  overflow: hidden;
+  animation: sh-fade-up 640ms 260ms var(--ease) backwards;
+}
+.sh-splash__bar > span {
+  display: block;
+  width: 45%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: sh-bar 1.25s var(--ease) infinite;
+}
+.sh-splash__slow {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-4);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  animation: sh-fade-up var(--dur-3) var(--ease) backwards;
+}
+@keyframes sh-glow {
+  50% {
+    opacity: 0.55;
+    transform: scale(0.88);
+  }
+}
+@keyframes sh-mark-in {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+}
+@keyframes sh-play {
+  50% {
+    transform: scale(0.88);
+  }
+}
+@keyframes sh-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes sh-bar {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(240%);
+  }
+}
+
+/* ───────────── Fatal error ───────────── */
+.sh-fatal {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-3);
+  width: 100%;
+  max-width: 440px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: calc(var(--safe-top) + var(--s-8)) calc(var(--s-6) + var(--safe-right)) calc(var(--safe-bottom) + var(--s-8))
+    calc(var(--s-6) + var(--safe-left));
+  text-align: center;
+}
+.sh-fatal__icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--r-xl);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.sh-fatal__title {
+  font-size: var(--fs-xl);
+}
+.sh-fatal__message {
+  width: 100%;
+  padding: var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.sh-fatal__hint,
+.sh-fatal__reset-error {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.sh-fatal__reset-error {
+  color: var(--danger);
+}
+.sh-fatal__actions {
+  display: grid;
+  gap: var(--s-2);
+  width: 100%;
+  margin-top: var(--s-3);
+}
+
+/* ───────────── Tab bar ───────────── */
+.sh-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+  background: color-mix(in srgb, var(--ink) 92%, transparent);
+  -webkit-backdrop-filter: saturate(160%) blur(18px);
+  backdrop-filter: saturate(160%) blur(18px);
+  border-top: 1px solid var(--line);
+  transition: transform var(--dur-2) var(--ease);
+}
+.sh-tabbar--hidden {
+  transform: translateY(110%);
+}
+.sh-tabbar__inner {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  max-width: 560px;
+  height: var(--tabbar-h);
+  margin: 0 auto;
+}
+.sh-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.sh-tab__icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 30px;
+  border-radius: var(--r-pill);
+  transition: background var(--dur-2) var(--ease), transform var(--dur-1) var(--ease);
+}
+.sh-tab:active .sh-tab__icon,
+.sh-tab:active .sh-create__pill {
+  transform: scale(0.92);
+}
+.sh-tab--active {
+  color: var(--text);
+}
+.sh-tab--active .sh-tab__icon {
+  background: var(--raised-2);
+}
+.sh-tab__label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.sh-tab__badge {
+  position: absolute;
+  top: -4px;
+  left: 33px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.sh-tab--create {
+  color: var(--text);
+}
+.sh-create__pill {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 32px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(135deg, #ff8a3d 0%, var(--accent) 52%, #e8265a 100%);
+  color: var(--on-accent);
+  box-shadow: 0 6px 18px rgba(255, 79, 63, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: transform var(--dur-1) var(--ease);
+}
+
+/* ───────────── Dock (persistent floating items) & toasts ───────────── */
+.sh-dock,
+.sh-toasts {
+  position: fixed;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0 calc(var(--s-3) + var(--safe-right)) 0 calc(var(--s-3) + var(--safe-left));
+  pointer-events: none;
+}
+.sh-dock {
+  z-index: 45;
+}
+.sh-dock:empty {
+  display: none;
+}
+.sh-dock > *,
+.sh-toasts > * {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 520px;
+}
+.sh-dock--bottom {
+  bottom: calc(var(--tabbar-h) + var(--safe-bottom) + var(--s-2));
+}
+.sh-dock--top {
+  top: calc(var(--safe-top) + var(--topbar-h) + var(--s-2));
+}
+.sh-toasts {
+  z-index: 110; /* above sheets: feedback from inside a sheet must stay visible */
+}
+.sh-toasts--bottom {
+  bottom: calc(var(--tabbar-h) + var(--safe-bottom) + var(--s-2) + var(--sh-dock-h, 0px));
+}
+.sh-toasts--top {
+  top: calc(var(--safe-top) + var(--topbar-h) + var(--s-2));
+}
+.sh-kb-open .sh-toasts--bottom {
+  bottom: calc(var(--kb-inset, 0px) + var(--s-2));
+}
+
+.sh-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 52px;
+  padding: var(--s-2) var(--s-1) var(--s-2) var(--s-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--raised-2) 94%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-2);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: transform var(--dur-2) var(--ease), opacity var(--dur-2) var(--ease);
+  animation: sh-toast-in-bottom var(--dur-3) var(--ease) backwards;
+}
+.sh-toast--from-top {
+  animation-name: sh-toast-in-top;
+}
+.sh-toast__icon {
+  flex: none;
+  color: var(--teal);
+}
+.sh-toast--success .sh-toast__icon {
+  color: var(--success);
+}
+.sh-toast--warn .sh-toast__icon {
+  color: var(--warn);
+}
+.sh-toast--error {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line-strong));
+}
+.sh-toast--error .sh-toast__icon {
+  color: var(--danger);
+}
+.sh-toast__message {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  font-weight: 550;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.sh-toast__action {
+  flex: none;
+  min-height: var(--tap);
+  padding: 0 var(--s-2);
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.sh-toast__close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  min-height: var(--tap);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--muted);
+}
+.sh-toast--leave-fade {
+  opacity: 0;
+  transform: scale(0.96);
+}
+.sh-toast--leave-left {
+  opacity: 0;
+  transform: translateX(-110%);
+}
+.sh-toast--leave-right {
+  opacity: 0;
+  transform: translateX(110%);
+}
+.sh-toast--leave-edge.sh-toast--from-bottom {
+  opacity: 0;
+  transform: translateY(120%);
+}
+.sh-toast--leave-edge.sh-toast--from-top {
+  opacity: 0;
+  transform: translateY(-120%);
+}
+@keyframes sh-toast-in-bottom {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+@keyframes sh-toast-in-top {
+  from {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.97);
+  }
+}
+
+/* banners */
+.sh-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 56px;
+  padding: var(--s-2) var(--s-1) var(--s-2) var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--raised) 94%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-2);
+  animation: sh-toast-in-bottom var(--dur-3) var(--ease) backwards;
+}
+.sh-dock--top .sh-banner {
+  animation-name: sh-toast-in-top;
+}
+.sh-banner__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-pill);
+  background: var(--raised-2);
+  color: var(--muted);
+}
+.sh-banner__icon--accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.sh-banner__text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  line-height: 1.3;
+}
+.sh-banner__text strong {
+  font-size: var(--fs-sm);
+  font-weight: 650;
+}
+.sh-banner__text span {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.sh-dock > .sh-banner--pill,
+.sh-dock > .sh-runs-pill {
+  width: auto;
+}
+.sh-banner--pill {
+  min-height: 40px;
+  padding: 4px var(--s-4) 4px 4px;
+  border-radius: var(--r-pill);
+}
+.sh-banner--pill .sh-banner__text span {
+  display: none;
+}
+.sh-banner--offline .sh-banner__icon {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.sh-banner--online .sh-banner__icon {
+  background: var(--success-soft);
+  color: var(--success);
+}
+@media (min-width: 400px) {
+  .sh-banner--offline .sh-banner__text span {
+    display: block;
+  }
+  .sh-banner--offline {
+    border-radius: var(--r-lg);
+    padding-right: var(--s-3);
+  }
+}
+
+/* active runs */
+.sh-runs-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3);
+  max-width: min(520px, 100%);
+  min-height: 48px;
+  padding: 6px var(--s-3) 6px var(--s-4);
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line-strong));
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--raised) 94%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-2);
+  color: var(--text);
+  text-align: left;
+  animation: sh-toast-in-bottom var(--dur-3) var(--ease) backwards;
+}
+.sh-runs-pill:active {
+  transform: scale(0.98);
+}
+.sh-runs-pill > svg {
+  flex: none;
+  color: var(--muted);
+}
+.sh-runs-pill__text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+.sh-runs-pill__text strong {
+  font-size: var(--fs-sm);
+  font-weight: 650;
+}
+.sh-runs-pill__text span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-rec-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: sh-rec 1.6s ease-out infinite;
+}
+@keyframes sh-rec {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 79, 63, 0.55);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 9px rgba(255, 79, 63, 0);
+  }
+}
+
+/* install hint */
+.sh-banner--install {
+  padding-left: var(--s-2);
+}
+.sh-banner--install > svg {
+  flex: none;
+}
+
+/* ───────────── iOS install steps ───────────── */
+.sh-ios__intro {
+  margin-bottom: var(--s-4);
+  color: var(--muted);
+}
+.sh-ios__steps {
+  display: grid;
+  gap: var(--s-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sh-ios__step {
+  display: flex;
+  gap: var(--s-3);
+}
+.sh-ios__num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.sh-ios__body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.sh-ios__body > span {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.sh-ios__art {
+  margin-top: var(--s-2);
+  padding: var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--ink);
+}
+.sh-ios__art--toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.sh-ios__url {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  height: 34px;
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.sh-ios__key {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--raised);
+  color: #4c9bff;
+}
+.sh-ios__key--hot {
+  box-shadow: 0 0 0 2px var(--accent);
+  animation: sh-hot 1.8s ease-in-out infinite;
+}
+.sh-ios__art--menu {
+  display: grid;
+  padding: 0;
+  overflow: hidden;
+}
+.sh-ios__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px var(--s-3);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.sh-ios__row:first-child {
+  border-top: 0;
+}
+.sh-ios__row--hot {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+.sh-ios__art--home {
+  display: flex;
+  justify-content: space-around;
+  align-items: flex-start;
+}
+.sh-ios__app {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--raised-2);
+}
+.sh-ios__app--ours {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  height: auto;
+  background: none;
+  animation: sh-hot-pop 2.2s var(--ease) infinite;
+}
+.sh-ios__app--ours small {
+  color: var(--text);
+  font-size: 10px;
+}
+@keyframes sh-hot {
+  50% {
+    box-shadow: 0 0 0 5px var(--accent-soft);
+  }
+}
+@keyframes sh-hot-pop {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  12% {
+    transform: scale(1.08);
+  }
+  24% {
+    transform: scale(1);
+  }
+}
+
+/* ───────────── Keyboard-safe sheets (iOS overlays the keyboard on fixed UI) ───────────── */
+@media (max-width: 719px) {
+  .sh-kb-open .k-sheet {
+    bottom: var(--kb-inset, 0px);
+    max-height: calc(100dvh - var(--safe-top) - 24px - var(--kb-inset, 0px));
+    padding-bottom: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sh-screen,
+  .sh-splash *,
+  .sh-toast,
+  .sh-banner,
+  .sh-runs-pill,
+  .sh-rec-dot,
+  .sh-ios__key--hot,
+  .sh-ios__app--ours {
+    animation: none !important;
+  }
+}

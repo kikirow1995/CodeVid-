@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-artifact/
+public/runtime/
+*.log
+.DS_Store
+.env
+.env.*
+coverage/
+test-results/
+playwright-report/
+/tmp/

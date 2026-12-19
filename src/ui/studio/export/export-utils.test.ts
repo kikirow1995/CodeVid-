@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_EXPORT_PREFS, estimateBytes, etaLabel, exportDims, formatName, sanitizePrefs } from './export-utils';
+
+describe('export utils', () => {
+  it('treats quality as the short side, with even dimensions', () => {
+    expect(exportDims('16:9', 1080)).toEqual({ width: 1920, height: 1080 });
+    expect(exportDims('9:16', 1080)).toEqual({ width: 1080, height: 1920 });
+    expect(exportDims('1:1', 720)).toEqual({ width: 720, height: 720 });
+    expect(exportDims('4:5', 1080)).toEqual({ width: 1080, height: 1350 });
+    const wide = exportDims('21:9', 720);
+    expect(wide.height).toBe(720);
+    expect(wide.width % 2).toBe(0);
+  });
+  it('estimates sizes in a sane range', () => {
+    const mb = estimateBytes({ width: 1920, height: 1080 }, 30, 10) / 1e6;
+    expect(mb).toBeGreaterThan(3);
+    expect(mb).toBeLessThan(15);
+    expect(estimateBytes({ width: 1920, height: 1080 }, 30, 0)).toBe(0);
+  });
+  it('only guesses an ETA once there is signal', () => {
+    expect(etaLabel(0.01, 5000)).toBeUndefined();
+    expect(etaLabel(0.5, 500)).toBeUndefined();
+    expect(etaLabel(0.5, 20_000)).toBe('about 20 s left');
+    expect(etaLabel(0.1, 60_000)).toBe('about 9 min left');
+    expect(etaLabel(0.99, 60_000)).toBe('almost done');
+    expect(etaLabel(1, 60_000)).toBeUndefined();
+  });
+  it('sanitizes remembered prefs', () => {
+    expect(sanitizePrefs(null)).toEqual(DEFAULT_EXPORT_PREFS);
+    expect(sanitizePrefs({ quality: 4000, fps: 60, method: 'realtime', container: 'gif', includeAudio: false })).toEqual({
+      quality: 1080,
+      fps: 60,
+      method: 'realtime',
+      container: 'auto',
+      includeAudio: false,
+    });
+  });
+  it('names formats', () => {
+    expect(formatName('video/mp4;codecs=avc1')).toBe('MP4');
+    expect(formatName('video/webm')).toBe('WebM');
+    expect(formatName('text/html')).toBe('HTML');
+  });
+});

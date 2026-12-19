@@ -1,0 +1,302 @@
+/* ───────────── Studio layout: a full-screen column; only the tab panel scrolls ───────────── */
+.sd-studio {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--sd-vvt, 0px);
+  height: var(--sd-vvh, 100dvh);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--ink);
+  overflow: hidden;
+}
+@media (min-height: 960px) {
+  .sd-studio .sd-player {
+    --sd-player-frac: 0.55;
+  }
+}
+/* Code, Assets and History are work surfaces: the player steps back. */
+.sd-studio[data-tab='code'] .sd-player,
+.sd-studio[data-tab='assets'] .sd-player,
+.sd-studio[data-tab='history'] .sd-player {
+  --sd-player-frac: 0.34;
+}
+.sd-studio[data-typing] .sd-player {
+  --sd-player-frac: 0.3;
+}
+.sd-studio__center {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 0 var(--s-4) var(--s-10);
+}
+
+/* top bar */
+.sd-topbar {
+  position: relative;
+  flex: none;
+  gap: var(--s-1);
+}
+.sd-topbar__titles {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  justify-items: start;
+  gap: 1px;
+  padding: 0 var(--s-1);
+}
+.sd-topbar__title {
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sd-topbar__meta {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.sd-runpill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding: 0 8px 0 7px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.sd-runpill::after {
+  content: '';
+  position: absolute;
+  inset: -12px -6px;
+}
+.sd-runpill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0 rgba(255, 79, 63, 0.6);
+  animation: sd-rec 1.6s ease-out infinite;
+}
+.sd-runpill__time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.sd-runpill--failed {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+@keyframes sd-rec {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 79, 63, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(255, 79, 63, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 79, 63, 0);
+  }
+}
+.sd-export-btn {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: transform var(--dur-1) var(--ease), background var(--dur-1);
+}
+.sd-export-btn::after {
+  content: '';
+  position: absolute;
+  inset: -5px -2px;
+}
+.sd-export-btn:active {
+  transform: scale(0.96);
+}
+.sd-export-btn:hover {
+  background: var(--accent-press);
+}
+.sd-export-btn__ring {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: conic-gradient(#fff var(--p), rgba(255, 255, 255, 0.3) 0);
+  -webkit-mask: radial-gradient(circle, transparent 3.5px, #000 4px);
+  mask: radial-gradient(circle, transparent 3.5px, #000 4px);
+}
+
+/* tabs */
+.sd-tabs {
+  flex: none;
+  padding: 0 calc(var(--s-2) + var(--safe-right)) 0 calc(var(--s-2) + var(--safe-left));
+  background: var(--ink);
+}
+.sd-tabs .k-tabs {
+  justify-content: space-between;
+}
+.sd-tabs .k-tabs > button {
+  flex: 1 1 0;
+  justify-content: center;
+  padding: 0 var(--s-1);
+}
+@media (min-width: 720px) {
+  .sd-tabs .k-tabs {
+    justify-content: center;
+  }
+  .sd-tabs .k-tabs > button {
+    flex: 0 0 auto;
+    padding: 0 var(--s-5);
+  }
+}
+
+/* the scrolling panel under the tabs */
+.sd-panel {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sd-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.sd-pad {
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--s-4) calc(var(--s-4) + var(--safe-right)) calc(var(--s-6) + var(--safe-bottom)) calc(var(--s-4) + var(--safe-left));
+}
+
+/* skeleton */
+.sd-skel-player {
+  flex: none;
+  background: #000;
+}
+.sd-skel-player > .k-skeleton {
+  width: min(100%, calc(55dvh * 1.7778));
+  aspect-ratio: 16 / 9;
+  margin: 0 auto;
+  border-radius: 0;
+  opacity: 0.6;
+}
+.sd-skel-tabs {
+  flex: none;
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  height: var(--tap);
+  border-bottom: 1px solid var(--line);
+}
+.sd-skel-feed {
+  display: grid;
+  gap: var(--s-4);
+  padding: var(--s-4);
+  justify-items: end;
+}
+.sd-skel-card {
+  justify-self: stretch;
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+/* shared bits */
+.sd-section-title {
+  margin: 0 0 var(--s-2);
+  padding: 0 var(--s-1);
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.sd-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--raised);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.sd-banner > svg {
+  flex: none;
+  color: var(--muted);
+}
+.sd-banner__text {
+  flex: 1;
+  min-width: 0;
+}
+.sd-banner--warn {
+  border-color: color-mix(in srgb, var(--warn) 30%, transparent);
+  background: var(--warn-soft);
+}
+.sd-banner--warn > svg {
+  color: var(--warn);
+}
+.sd-banner--accent {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: var(--accent-soft);
+}
+.sd-banner--accent > svg {
+  color: var(--accent);
+}
+.sd-muted {
+  color: var(--muted);
+}
+
+.sd-spin {
+  animation: sd-spin 0.9s linear infinite;
+}
+@keyframes sd-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sd-spin {
+    animation-duration: 2.4s;
+  }
+}

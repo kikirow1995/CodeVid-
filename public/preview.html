@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--
+  CodeVid preview frame. Loaded by the app in
+  <iframe sandbox="allow-scripts allow-pointer-lock" allow="autoplay; fullscreen; gamepad; accelerometer; gyroscope">
+  so generated code runs in an opaque origin: it cannot read the app's storage, cookies or API keys.
+  This policy blocks all network access except fonts and well-known script CDNs.
+  The bootstrap below waits for { type: 'host:load', html, boot } from the parent and writes `html`
+  into this document (see runtime/src/bridge-protocol.ts).
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src data: blob: https://fonts.gstatic.com; img-src data: blob: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com; media-src data: blob:; connect-src data: blob: https://fonts.googleapis.com https://fonts.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com; worker-src blob:; child-src blob:; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>CodeVid preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #9aa0ad; overflow: hidden; }
+  body { display: grid; place-items: center; font: 13px system-ui, -apple-system, sans-serif; }
+</style>
+</head>
+<body>
+<script>
+(function () {
+  'use strict';
+  var parentWin = window.parent;
+  var loaded = false;
+  function post(msg) {
+    try { parentWin.postMessage(msg, '*'); } catch (e) { /* host gone */ }
+  }
+  window.addEventListener('message', function (ev) {
+    if (ev.source !== parentWin || loaded) return;
+    var d = ev.data;
+    if (!d || d.type !== 'host:load' || typeof d.html !== 'string' || !d.boot) return;
+    loaded = true;
+    window.__CV_BOOT__ = d.boot;
+    document.open();
+    document.write(d.html);
+    document.close();
+  });
+  post({ type: 'cv:boot-ready', v: 1 });
+})();
+</script>
+</body>
+</html>
