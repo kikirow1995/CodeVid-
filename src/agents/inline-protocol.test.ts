@@ -73,6 +73,14 @@ describe('InlineParser', () => {
     expect(parser.prose).toContain("I'll build a neon title.");
     expect(parser.prose).toContain('Enjoy! Try a 9:16 version next.');
     expect(parser.prose).not.toContain('CV.stage');
+    expect(parser.closing.trim()).toBe('Enjoy! Try a 9:16 version next.');
+  });
+
+  it('tells the closing words from what comes before and between the blocks', () => {
+    const closing = (text: string) => parseChunks(text, 5).parser.closing.trim();
+    expect(closing('Just an answer.')).toBe('Just an answer.');
+    expect(closing('First.\n=====FILE: a.js=====\nx();\n=====END FILE=====\nNext.\n=====DELETE: b.js=====\nAll done.')).toBe('All done.');
+    expect(closing('First.\n=====FILE: a.js=====\nx();\n=====END FILE=====\n')).toBe('');
   });
 
   it('gives identical results for any chunking, emitting each op exactly once', () => {

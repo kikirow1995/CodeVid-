@@ -322,8 +322,9 @@ export async function runInlineSession(deps: SessionDeps, spec: InlineSessionSpe
     errors = applier.errors.slice();
 
     const prose = parser.prose.trim();
-    // The note for the user: a continuation that changed nothing doesn't replace an earlier one.
-    if (prose && (applier.changedFiles > 0 || !lastText)) lastText = prose;
+    // The note for the user is the closing words, not the "I'll build…" before the files. A
+    // continuation that changed nothing doesn't replace an earlier one.
+    if (prose && (applier.changedFiles > 0 || !lastText)) lastText = parser.closing.trim() || prose;
     shownBefore = `${shownBefore}${prose ? `${prose}\n\n` : ''}`;
 
     // Settle usage/turns/status for this call (throws CancelledError when cancelled).

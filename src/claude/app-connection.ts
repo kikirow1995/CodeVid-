@@ -90,10 +90,11 @@ export class ClaudeAppConnection implements ClaudeConnection {
     return this.#caps;
   }
 
-  async testConnection(): Promise<{ ok: boolean; message: string; models?: number }> {
+  async testConnection(opts: { ask?: boolean } = {}): Promise<{ ok: boolean; message: string; models?: number }> {
     try {
-      await this.#ready();
-      return { ok: true, message: 'Connected to Claude through the Claude app.', models: KNOWN_MODELS.length };
+      const { sample } = await this.#ready();
+      if (opts.ask) await this.#gate.run(() => sample('Answer with the single word OK.', { modelTier: 'quick', effort: 'low', cache: false }));
+      return { ok: true, message: opts.ask ? 'Claude is ready.' : 'Connected to Claude through the Claude app.', models: KNOWN_MODELS.length };
     } catch (err) {
       return { ok: false, message: describeError(sampleError(err)) };
     }
@@ -306,7 +307,7 @@ export class ClaudeAppConnection implements ClaudeConnection {
     return new ClaudeError(
       'too_large',
       `This request is too large for Claude in the app (${kb(bytes)} KB of ${kb(this.#caps.maxInputBytes)} KB).`,
-      'Ask for a smaller change, or use API key mode in Settings for big projects.',
+      'Ask for a smaller change. For big projects, use CodeVid in your browser with an API key.',
     );
   }
 

@@ -1,7 +1,7 @@
 /** Media providers: keys + tests + models per provider, preferred provider per capability, CORS relay. */
 import { Wand2 } from 'lucide-preact';
 import { actions } from '../../../app/actions';
-import { settings } from '../../../app/state';
+import { inClaudeApp, settings } from '../../../app/state';
 import type { MediaCapability, ProviderId } from '../../../types';
 import { Select } from '../../kit';
 import { attempt } from '../../shell/guard';
@@ -15,6 +15,17 @@ export function ProvidersSection() {
   const catalog = providerCatalog();
   const s = settings.value.providers;
   const configured = catalog.filter((p) => !!s.keys[p.id]);
+
+  if (inClaudeApp.value) {
+    return (
+      <Group id="providers" icon={Wand2} title="Media providers" lead="Photoreal images and video, lifelike voices and music from other AI services.">
+        <Note icon={Wand2}>
+          Inside Claude, CodeVid can only reach Claude, so it draws, animates and composes everything itself. To add your own OpenAI, ElevenLabs, Google or
+          fal.ai keys, open CodeVid in your browser.
+        </Note>
+      </Group>
+    );
+  }
 
   return (
     <Group

@@ -227,8 +227,11 @@ export interface CompleteResult {
 
 export interface ClaudeConnection {
   readonly capabilities: ConnectionCapabilities;
-  /** Cheap check that credentials work; never throws. */
-  testConnection(): Promise<{ ok: boolean; message: string; models?: number }>;
+  /**
+   * Cheap check that credentials work; never throws. `ask` (Claude-account mode) also sends a tiny
+   * request, so Claude's permission question comes now: only from a tap.
+   */
+  testConnection(opts?: { ask?: boolean }): Promise<{ ok: boolean; message: string; models?: number }>;
   /** Live models (API) or the built-in catalogue (Claude-app). */
   listModels(): Promise<ModelInfo[]>;
   /** Run one agent's tool loop to completion. Never throws for model/tool problems: see stopReason/error. */

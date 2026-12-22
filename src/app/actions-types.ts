@@ -46,7 +46,8 @@ export interface AppActions {
   updateSettings(patch: DeepPartial<Settings>): Promise<void>;
   /** Save (or clear) the Anthropic API key, test it and refresh models. */
   setApiKey(key: string | undefined): Promise<{ ok: boolean; message: string }>;
-  testConnection(): Promise<{ ok: boolean; message: string }>;
+  /** `ask`: in Claude-account mode, let Claude ask for permission now (only from a tap). */
+  testConnection(opts?: { ask?: boolean }): Promise<{ ok: boolean; message: string }>;
   /** Reload the model list (live Models API when available; cached for 6 h unless forced). */
   refreshModels(force?: boolean): Promise<void>;
   setProviderKey(provider: ProviderId, key: string | undefined): Promise<{ ok: boolean; message: string }>;

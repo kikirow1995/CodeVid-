@@ -112,15 +112,40 @@ export async function canWriteMp4(method: ExportMethod, dims: { width: number; h
 }
 
 /** What the finished video lacks and what to do about it; null when all its sound is there. */
-export function missingSound(r: Pick<RecordResult, 'audio' | 'speechMissing' | 'method'>): { text: string; voice: boolean } | null {
+export function missingSound(r: Pick<RecordResult, 'audio' | 'speechMissing' | 'method'>, inClaudeApp = false): { text: string; voice: boolean } | null {
   if (r.audio === 'unsupported') {
     const advice = r.method === 'realtime' ? 'Try the Smooth method, or another browser.' : 'Try the Real-time method, or another browser.';
     return { text: `This video has no sound, because this browser couldn’t add it. ${advice}`, voice: false };
   }
   if (r.speechMissing) {
-    return { text: 'The narration isn’t in this video. Your device’s own voice spoke it, and that can’t be recorded. Add a voice service, then ask for the narration again.', voice: true };
+    const advice = inClaudeApp ? 'Upload a recording and ask Claude to use it, or use CodeVid in your browser with a voice service.' : 'Add a voice service, then ask for the narration again.';
+    return { text: `The narration isn’t in this video. Your device’s own voice spoke it, and that can’t be recorded. ${advice}`, voice: true };
   }
   return null;
+}
+
+/** The line under the Format choice: what file this will be, and what to do when that's a problem. */
+export function formatHint(o: {
+  container: ExportContainer;
+  method: ExportMethod;
+  /** Whether MP4 can be written this way (null: not known yet). */
+  mp4: boolean | null;
+  /** Smooth export with sound where the browser can't encode audio: a MOV file (older iPhones). */
+  mov: boolean;
+  inClaudeApp: boolean;
+  realtimeOk: boolean;
+}): string {
+  if (o.container === 'webm') return 'WebM is smaller but some apps (and iPhones) can’t play it.';
+  if (o.mp4 === false) {
+    return o.container === 'mp4'
+      ? 'This browser can’t write MP4 with this method. Try the other method, or pick Auto to get WebM.'
+      : 'This browser can’t write MP4 here, so you’ll get WebM.';
+  }
+  if (o.mov && o.inClaudeApp) {
+    return `With sound, Smooth writes a MOV file on this device, and Claude can’t save those. ${o.realtimeOk ? 'Pick Real-time to get an MP4.' : 'Turn off “Include audio”, or export with CodeVid open in your browser.'}`;
+  }
+  if (o.mov) return 'With sound, this browser writes a MOV file. Photos and most apps open it.';
+  return 'MP4 plays everywhere and is best for sharing.';
 }
 
 /** "MP4" / "WebM" from a mime type. */

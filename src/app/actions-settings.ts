@@ -79,15 +79,10 @@ export function connectionFieldsChanged(a: Settings, b: Settings): boolean {
   return a.connection.mode !== b.connection.mode || a.connection.apiKey !== b.connection.apiKey || a.connection.baseUrl !== b.connection.baseUrl;
 }
 
-/** Inside Claude, account mode is the default when no key is set; outside it, account mode cannot work. */
+/** Each place has one way to reach Claude: the viewer's account inside Claude (nothing else gets out of that frame), an API key elsewhere. */
 export function withEnvironmentDefaults(s: Settings, inClaude: boolean): Settings {
-  if (inClaude && !s.connection.apiKey && s.connection.mode !== 'claude-app') {
-    return { ...s, connection: { ...s.connection, mode: 'claude-app' } };
-  }
-  if (!inClaude && s.connection.mode === 'claude-app') {
-    return { ...s, connection: { ...s.connection, mode: 'api' } };
-  }
-  return s;
+  const mode = inClaude ? 'claude-app' : 'api';
+  return s.connection.mode === mode ? s : { ...s, connection: { ...s.connection, mode } };
 }
 
 /** A human-readable problem with a pasted API key, or null when it looks plausible. */
@@ -102,7 +97,7 @@ export function checkApiKeyFormat(key: string, customBaseUrl: boolean): string |
 }
 
 export function missingConnectionMessage(mode: Settings['connection']['mode'], inClaude: boolean): string {
-  if (inClaude) return "Claude isn't available in this view yet. Open this artifact in the Claude app, or add an API key in Settings.";
+  if (inClaude) return "Claude isn't available in this view yet. Reload it, or open CodeVid in your browser and use an API key.";
   if (mode === 'claude-app') return 'Claude-account mode works only inside the Claude app. Add an Anthropic API key in Settings.';
   return 'Add your Anthropic API key in Settings to start creating.';
 }
@@ -321,7 +316,7 @@ export function settingsActions(self: AppActions): SettingsActions {
       return result;
     },
 
-    async testConnection() {
+    async testConnection(opts) {
       const seq = ++testSeq;
       const mode = settings.peek().connection.mode;
       let conn = null;
@@ -342,7 +337,7 @@ export function settingsActions(self: AppActions): SettingsActions {
       connectionState.value = { mode, status: 'checking' };
       let result: { ok: boolean; message: string };
       try {
-        const r = await conn.testConnection();
+        const r = await conn.testConnection(opts);
         result = { ok: !!r.ok, message: redactSecrets(r.message || (r.ok ? 'Connected.' : "Couldn't connect.")) };
       } catch (e) {
         result = { ok: false, message: errorText(e, "Couldn't connect. Check your API key in Settings.") };

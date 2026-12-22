@@ -32,7 +32,7 @@ vi.mock('./media-info', async (importOriginal) => ({
 }));
 
 import { actions } from './actions';
-import { adoptStoredSettings } from './actions-settings';
+import { adoptStoredSettings, withEnvironmentDefaults } from './actions-settings';
 import { page } from './activity';
 import { createServices, getCoreServices } from './container';
 import { DEFAULT_SETTINGS } from './defaults';
@@ -292,6 +292,22 @@ describe('settings & connection', () => {
     expect(settings.value.ui.showThinking).toBe(false);
     expect(settings.value.connection.apiKey).toBeUndefined();
     expect(connectionState.value.status).toBe('missing');
+  });
+
+  it('has one way to reach Claude in each place: the account inside Claude, a key elsewhere', () => {
+    const at = (mode: 'api' | 'claude-app', apiKey?: string): Settings => ({ ...settings.value, connection: { mode, apiKey } });
+    expect(withEnvironmentDefaults(at('api', GOOD_KEY), true).connection).toEqual({ mode: 'claude-app', apiKey: GOOD_KEY });
+    expect(withEnvironmentDefaults(at('claude-app', GOOD_KEY), false).connection).toEqual({ mode: 'api', apiKey: GOOD_KEY });
+    const fine = at('api', GOOD_KEY);
+    expect(withEnvironmentDefaults(fine, false)).toBe(fine);
+  });
+
+  it('asks Claude for permission only when told to', async () => {
+    await actions.setApiKey(GOOD_KEY);
+    const conn = getCoreServices().connection() as ReturnType<typeof fakeConnection>;
+    expect(conn.testConnection.mock.calls.every(([opts]) => !(opts as { ask?: boolean } | undefined)?.ask)).toBe(true);
+    await actions.testConnection({ ask: true });
+    expect(conn.testConnection).toHaveBeenLastCalledWith({ ask: true });
   });
 
   it('reports a failing key and offline state without throwing', async () => {
@@ -675,6 +691,10 @@ describe('media & exports', () => {
     expect(job).toMatchObject({ status: 'done', progress: 1, kind: 'video' });
     expect(job.result?.filename).toBe('untitled-project.mp4');
     expect(toasts.value.at(-1)?.action).toBeDefined();
+    // Saving the file (here from the export sheet) also takes the "ready" notice away.
+    expect(messages().some((m) => m.includes('Your video is ready'))).toBe(true);
+    await actions.saveFile(job.result!.blob, job.result!.filename);
+    expect(messages().some((m) => m.includes('Your video is ready'))).toBe(false);
 
     preview.record.mockResolvedValueOnce({ blob: new Blob(['v'], { type: 'video/quicktime' }), mime: 'video/quicktime', duration: 1, width: 2, height: 2, audio: 'included', speechMissing: true });
     await actions.exportVideo(p.id, {});

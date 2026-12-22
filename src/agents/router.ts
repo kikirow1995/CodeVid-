@@ -5,7 +5,7 @@
  * fails a run.
  */
 import type { ClaudeConnection } from '../services';
-import type { EffortLevel, MediaCapability, ModelInfo, ModelTier, Project, RunDecision, RunRequest, Settings, TokenUsage } from '../types';
+import type { ConnectionMode, EffortLevel, MediaCapability, ModelInfo, ModelTier, Project, RunDecision, RunRequest, Settings, TokenUsage } from '../types';
 import { isUsableModel, modelForTier, modelLabel, modelOfFamilies, resolveEffort } from './models';
 import { ROUTER_SCHEMA, ROUTER_SYSTEM, routerUserTurn } from './prompts/router';
 import { clamp, isCancelled, parseLooseJson, withTimeout } from './util';
@@ -16,6 +16,9 @@ export type Needs = RunDecision['needs'];
 
 export const KINDS: Kind[] = ['video', 'graphic', 'scene', 'movie', 'game', 'environment'];
 export const COMPLEXITIES: Complexity[] = ['tiny', 'simple', 'moderate', 'complex', 'epic'];
+
+/** The first request inside Claude waits for the viewer to answer Claude's permission question. */
+const ROUTER_TIMEOUT_MS: Record<ConnectionMode, number> = { api: 25_000, 'claude-app': 90_000 };
 
 export interface Classification {
   kind: Kind;
@@ -84,7 +87,7 @@ export async function decideRun(input: RouterInput): Promise<RouterOutput> {
     const cheap = routerModelFor(models);
     routerModel = cheap;
     try {
-      const fromModel = await withTimeout(input.timeoutMs ?? 25_000, input.signal, async (signal) => {
+      const fromModel = await withTimeout(input.timeoutMs ?? ROUTER_TIMEOUT_MS[connection.capabilities.mode], input.signal, async (signal) => {
         const res = await connection.complete({
           model: cheap,
           effort: resolveEffort(models, cheap, 'low', connection.capabilities.efforts),

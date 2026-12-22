@@ -1,11 +1,11 @@
-/** Step 2: connect Claude — the viewer's Claude account (inside the Claude app) or an Anthropic API key. */
+/** Step 2: connect Claude — the viewer's account inside the Claude app, an Anthropic API key elsewhere. */
 import { CreditCard, ExternalLink, KeyRound, Lock, ShieldCheck, Sparkles } from 'lucide-preact';
 import type { ComponentChildren } from 'preact';
 import type { LucideIcon } from 'lucide-preact';
 import { actions } from '../../app/actions';
 import { activeModels, connectionState, inClaudeApp, modelsState, settings } from '../../app/state';
-import { Button, cx } from '../kit';
-import { attempt, tick } from '../shell/guard';
+import { Button } from '../kit';
+import { attempt } from '../shell/guard';
 import { connectionKeyStatus } from '../settings/connection-status';
 import { SecretField, StatusLine } from '../settings/SecretField';
 import { SharedOriginNote } from '../settings/SharedOriginNote';
@@ -13,92 +13,41 @@ import { ANTHROPIC_KEY_URL, API_CREDITS_URL, looksLikeAnthropicKey } from '../se
 import { newestPerFamily } from '../settings/model-groups';
 
 export function ConnectStep() {
-  const s = settings.value;
-  const inClaude = inClaudeApp.value;
-  const mode = s.connection.mode === 'claude-app' && inClaude ? 'claude-app' : 'api';
-
-  const choose = (m: 'api' | 'claude-app') => {
-    if (m === mode) return;
-    tick('light');
-    void attempt(() => actions.updateSettings({ connection: { mode: m } }), "Couldn't switch the connection");
-  };
-
   return (
     <div class="ob-step ob-connect">
       <h1 class="ob-title" tabIndex={-1}>
         Connect Claude
       </h1>
       <p class="ob-lead">Claude plans, writes, animates and tests everything CodeVid makes.</p>
-
-      <div class="ob-options" role={inClaude ? 'radiogroup' : undefined} aria-label={inClaude ? 'How to connect' : undefined}>
-        {inClaude && (
-          <Option icon={Sparkles} title="Use my Claude account" subtitle="Runs on your Claude plan. No key needed." selected={mode === 'claude-app'} onSelect={() => choose('claude-app')} badge="Easiest">
+      {inClaudeApp.value ? (
+        <>
+          <Method icon={Sparkles} title="Use my Claude account" subtitle="Runs on your Claude plan. No key needed.">
             <ClaudeAccountDetails />
-          </Option>
-        )}
-        <Option
-          icon={KeyRound}
-          title="Use an API key"
-          subtitle="Works anywhere, including the installed app."
-          selected={mode === 'api'}
-          onSelect={() => choose('api')}
-          single={!inClaude}
-        >
+          </Method>
+          <p class="ob-footnote">Inside Claude, CodeVid can only reach Claude. To use an API key or other AI services, open CodeVid in your browser.</p>
+        </>
+      ) : (
+        <Method icon={KeyRound} title="Use an API key" subtitle="Any model your Anthropic account can use.">
           <ApiKeyDetails />
-        </Option>
-      </div>
+        </Method>
+      )}
     </div>
   );
 }
 
-function Option({
-  icon: Icon,
-  title,
-  subtitle,
-  selected,
-  onSelect,
-  children,
-  badge,
-  single,
-}: {
-  icon: LucideIcon;
-  title: string;
-  subtitle: string;
-  selected: boolean;
-  onSelect: () => void;
-  children: ComponentChildren;
-  badge?: string;
-  /** The only option: no radio affordance. */
-  single?: boolean;
-}) {
+function Method({ icon: Icon, title, subtitle, children }: { icon: LucideIcon; title: string; subtitle: string; children: ComponentChildren }) {
   return (
-    <div class={cx('ob-option', selected && 'ob-option--selected', single && 'ob-option--single')}>
-      {single ? (
-        <div class="ob-option__head">
-          <span class="ob-option__icon">
-            <Icon size={20} aria-hidden="true" />
-          </span>
-          <span class="ob-option__titles">
-            <strong>{title}</strong>
-            <span>{subtitle}</span>
-          </span>
-        </div>
-      ) : (
-        <button type="button" class="ob-option__head" role="radio" aria-checked={selected} onClick={onSelect}>
-          <span class="ob-option__icon">
-            <Icon size={20} aria-hidden="true" />
-          </span>
-          <span class="ob-option__titles">
-            <strong>
-              {title}
-              {badge && <span class="ob-option__badge">{badge}</span>}
-            </strong>
-            <span>{subtitle}</span>
-          </span>
-          <span class="ob-option__radio" aria-hidden="true" />
-        </button>
-      )}
-      {selected && <div class="ob-option__body">{children}</div>}
+    <div class="ob-method">
+      <div class="ob-method__head">
+        <span class="ob-method__icon">
+          <Icon size={20} aria-hidden="true" />
+        </span>
+        <span class="ob-method__titles">
+          <strong>{title}</strong>
+          <span>{subtitle}</span>
+        </span>
+      </div>
+      <div class="ob-method__body">{children}</div>
     </div>
   );
 }
@@ -110,16 +59,16 @@ function ClaudeAccountDetails() {
       <ul class="ob-facts">
         <li>
           <ShieldCheck size={16} aria-hidden="true" />
-          The first time CodeVid builds something, Claude asks your permission to use your account.
+          Claude asks your permission once: now, or when you build something for the first time.
         </li>
         <li>
           <Sparkles size={16} aria-hidden="true" />
-          Usage counts toward your Claude plan's limits. Very large productions work best with an API key.
+          Usage counts toward your Claude plan's limits. Very large productions work best in your browser, with an API key.
         </li>
       </ul>
       <div class="ob-inline-actions">
-        <Button size="sm" onClick={() => void attempt(() => actions.testConnection(), "Couldn't check access")} loading={connectionState.value.status === 'checking'}>
-          Check access
+        <Button size="sm" onClick={() => void attempt(() => actions.testConnection({ ask: true }), "Couldn't check access")} loading={connectionState.value.status === 'checking'}>
+          Allow access now
         </Button>
       </div>
       {status && <StatusLine status={status} />}

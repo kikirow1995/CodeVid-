@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../app/defaults';
 import type { Settings } from '../../types';
-import { clampStep, footerFor, isConnected, STEPS } from './flow';
+import { clampStep, footerFor, isConnected, STEPS, stepsFor } from './flow';
 
 const withConnection = (connection: Settings['connection']): Settings => ({ ...DEFAULT_SETTINGS, connection });
 
@@ -11,6 +11,12 @@ describe('onboarding flow', () => {
     expect(clampStep(-3)).toBe(0);
     expect(clampStep(1.7)).toBe(1);
     expect(clampStep(99)).toBe(3);
+  });
+
+  it('leaves media providers out inside Claude, where they cannot be reached', () => {
+    expect(stepsFor(false)).toEqual(STEPS);
+    expect(stepsFor(true)).toEqual(['welcome', 'connect', 'finish']);
+    expect(clampStep(99, stepsFor(true).length)).toBe(2);
   });
 
   it('makes skipping visibly quieter than continuing', () => {

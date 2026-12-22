@@ -99,6 +99,21 @@ describe('saveBlob', () => {
     expect((await saveBlob(new Blob(['x']), 'clip.mp4', { inClaudeApp: true })).outcome).toBe('cancelled');
   });
 
+  it('says what to do when Claude refuses a file', async () => {
+    const save = vi.fn(() => Promise.resolve({ status: 'saved' }));
+    (window as { claude?: unknown }).claude = { use: vi.fn(() => Promise.resolve({ save })) };
+    await prefetchDownloads();
+    const refused = (code: string, name: string) => {
+      save.mockImplementationOnce(() => Promise.reject({ code }));
+      return saveBlob(new Blob(['x']), name, { inClaudeApp: true });
+    };
+    const saying = (message: RegExp) => ({ message: expect.stringMatching(message) });
+    // Older iPhones make a MOV when the export has sound: the other method makes an MP4.
+    expect(await refused('not_signed', 'clip.mov')).toMatchObject(saying(/Real-time method to get an MP4/));
+    expect(await refused('host_unavailable', 'clip.mp4')).toMatchObject(saying(/in a browser or on a computer/));
+    expect(await refused('extension_not_enabled', 'a.html')).toMatchObject(saying(/can't save this file type/));
+  });
+
   it('explains when Claude cannot save files', async () => {
     (window as { claude?: unknown }).claude = { use: vi.fn(() => Promise.resolve(null)) };
     const r = await saveBlob(new Blob(['x']), 'clip.mp4', { inClaudeApp: true });

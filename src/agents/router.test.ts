@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CompleteRequest, ConnectionCapabilities } from '../services';
 import type { ModelInfo, RunRequest } from '../types';
 import { ClaudeAppConnection, ClaudeError } from '../claude';
@@ -111,6 +111,22 @@ describe('decideRun', () => {
       expect(out.routedBy).toBe('heuristic');
       expect(out.decision.kind).toBe('game');
       expect(out.decision.needs.game).toBe(true);
+    }
+  });
+
+  it("waits for Claude's permission question in Claude-account mode", async () => {
+    vi.useFakeTimers();
+    try {
+      const late = () => new Promise((resolve) => setTimeout(() => resolve(completeResult(CLASSIFIED)), 60_000));
+      const routedBy = async (caps: ConnectionCapabilities) => {
+        const run = input({ caps, answer: late }).run();
+        await vi.advanceTimersByTimeAsync(61_000);
+        return (await run).routedBy;
+      };
+      expect(await routedBy(APP_CAPS)).toBe('model');
+      expect(await routedBy(API_CAPS)).toBe('heuristic');
+    } finally {
+      vi.useRealTimers();
     }
   });
 

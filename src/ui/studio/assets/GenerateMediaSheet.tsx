@@ -6,6 +6,7 @@ import type { MediaCapability, ProviderId } from '../../../types';
 import type { ProviderService, VoiceInfo } from '../../../services';
 import { getServices } from '../../../app/container';
 import { actions } from '../../../app/actions';
+import { inClaudeApp } from '../../../app/state';
 import { Button, Field, Select, Slider, Spinner, TextArea, TextInput, closeAllSheets, cx, formatDuration, useDiscardGuard } from '../../kit';
 import { CAPABILITY_DURATION, CAPABILITY_LABELS, suggestAssetName, validateAssetName } from '../lib/asset-utils';
 import { errorMessage } from '../lib/safe';
@@ -137,7 +138,13 @@ export function GenerateMediaSheet({ existingNames, initial, onDone }: Props) {
         ))}
       </div>
 
-      {!isAvailable ? (
+      {!isAvailable && inClaudeApp.value ? (
+        <div class="sd-gen__locked">
+          <KeyRound size={22} aria-hidden="true" />
+          <p class="sd-gen__locked-title">Not available inside Claude</p>
+          <p class="sd-muted">Here CodeVid can only reach Claude. Open it in your browser to generate media with your own provider keys.</p>
+        </div>
+      ) : !isAvailable ? (
         <div class="sd-gen__locked">
           <KeyRound size={22} aria-hidden="true" />
           <p class="sd-gen__locked-title">{anyAvailable ? `${CAPABILITY_LABELS[cap]} needs another provider` : 'Add a media provider to generate'}</p>

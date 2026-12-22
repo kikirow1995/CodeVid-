@@ -162,7 +162,7 @@ export function sampleError(err: unknown): ClaudeError {
     case 'not_declared':
     case 'capability_disabled':
     case 'capability_removed':
-      return unavailable("Claude can't be used from this app right now.", 'Using Claude from apps may be turned off for your account or organization; you can switch to API key mode in Settings.');
+      return unavailable("Claude can't be used from this app right now.", 'Using Claude from apps may be turned off for your account or organization. In your browser, CodeVid can use an API key instead.');
     case 'tools_unavailable':
       return unavailable("Claude's tool use isn't available here.", 'CodeVid continues without it.');
     case 'images_unavailable':
@@ -176,7 +176,7 @@ export function sampleError(err: unknown): ClaudeError {
     case 'refused':
       return new ClaudeError('refused', 'Claude declined this request.', 'Try rephrasing it.');
     case 'prompt_too_large':
-      return new ClaudeError('too_large', 'This request is too large for Claude in the app.', 'Ask for a smaller change, or use API key mode in Settings for big projects.');
+      return new ClaudeError('too_large', 'This request is too large for Claude in the app.', 'Ask for a smaller change. For big projects, use CodeVid in your browser with an API key.');
     case 'session_expired':
       return new ClaudeError('auth', 'Your Claude session expired.', 'Reload Claude and sign in again.');
     case 'image_rejected':

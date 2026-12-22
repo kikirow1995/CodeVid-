@@ -12,12 +12,21 @@ import { extensionForMime, sanitizeAssetName, slugify, withExtensionFor } from '
 import { errorText, isAbortError } from './redact';
 import { abortExport, registerExport, registerMedia, unregisterExport, unregisterMedia } from './run-registry';
 import { saveBlob } from './save-file';
-import { exportJobs, inClaudeApp, route, type ExportJob } from './state';
+import { exportJobs, inClaudeApp, route, toasts, type ExportJob } from './state';
+import { dismiss } from './toasts';
 
 type MediaActions = Pick<AppActions, 'exportVideo' | 'cancelExport' | 'exportHtml' | 'saveFile' | 'generateMedia'>;
 
 const MAX_JOBS = 6;
 const PROGRESS_INTERVAL_MS = 120;
+
+/** The "Your video is ready" message of an export's file: saving the file takes it off the screen. */
+const readyMessages = new WeakMap<Blob, string>();
+
+function dismissReady(blob: Blob): void {
+  const message = readyMessages.get(blob);
+  for (const t of toasts.peek()) if (t.message === message) dismiss(t.id);
+}
 
 const STAGE_LABELS: Record<string, string> = {
   preparing: 'Preparing…',
@@ -117,7 +126,9 @@ export function mediaActions(self: AppActions): MediaActions {
         patchJob(job.id, { status: 'done', progress: 1, stage: 'Done', result: { ...result, url, filename } });
         self.haptic('success');
         const silent = result.audio === 'unsupported' ? ', but it has no sound' : result.speechMissing ? ', but without the narration' : '';
-        self.toast(`Your video is ready${silent} (${formatBytes(result.blob.size)}).`, silent ? 'warn' : 'success', {
+        const message = `Your video is ready${silent} (${formatBytes(result.blob.size)}).`;
+        readyMessages.set(result.blob, message);
+        self.toast(message, silent ? 'warn' : 'success', {
           action: { label: isTouchDevice() ? 'Share' : 'Save', run: () => void self.saveFile(result.blob, filename) },
           timeoutMs: 15_000,
         });
@@ -182,6 +193,7 @@ export function mediaActions(self: AppActions): MediaActions {
     async saveFile(blob, filename) {
       // No awaits before saveBlob: Web Share and Claude downloads need the user's tap.
       const result = await saveBlob(blob, filename, { inClaudeApp: inClaudeApp.peek() });
+      if (['saved', 'shared', 'downloaded'].includes(result.outcome)) dismissReady(blob);
       switch (result.outcome) {
         case 'needs-gesture':
           self.toast('Your file is ready.', 'success', {

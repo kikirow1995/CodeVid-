@@ -9,7 +9,7 @@ import { navigate } from '../shell/navigation';
 import { prefersReducedMotion } from '../shell/platform';
 import { ConnectStep } from './ConnectStep';
 import { FinishStep } from './FinishStep';
-import { clampStep, footerFor, isConnected, STEPS, type StepId } from './flow';
+import { clampStep, footerFor, isConnected, stepsFor, type StepId } from './flow';
 import { MediaStep } from './MediaStep';
 import { useStepHistory } from './step-history';
 import { WelcomeStep } from './WelcomeStep';
@@ -18,12 +18,13 @@ import './onboarding.css';
 const STEP_NAMES: Record<StepId, string> = { welcome: 'Welcome', connect: 'Connect Claude', media: 'Media providers', finish: 'Finish' };
 
 export function OnboardingScreen() {
+  const order = stepsFor(inClaudeApp.value);
   // Steps are history entries: the system back button goes back a step, not out of the app.
-  const steps = useStepHistory(STEPS.length);
+  const steps = useStepHistory(order.length);
   const { index, direction } = steps;
   const [finishing, setFinishing] = useState(false);
   const body = useRef<HTMLDivElement>(null);
-  const step = STEPS[index];
+  const step = order[clampStep(index, order.length)];
   const s = settings.value;
   const connected = isConnected(s, connectionState.value.status, inClaudeApp.value);
   const providerKeys = Object.values(s.providers.keys).filter(Boolean).length;
@@ -50,7 +51,7 @@ export function OnboardingScreen() {
   }, []);
 
   const go = (to: number) => {
-    if (clampStep(to) === index) return;
+    if (clampStep(to, order.length) === index) return;
     tick('light');
     steps.go(to);
   };
@@ -82,8 +83,8 @@ export function OnboardingScreen() {
           ) : (
             <span class="ob-back ob-back--placeholder" aria-hidden="true" />
           )}
-          <div class="ob-dots" role="progressbar" aria-label="Setup progress" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={index + 1} aria-valuetext={`Step ${index + 1} of ${STEPS.length}: ${STEP_NAMES[step]}`}>
-            {STEPS.map((id, i) => (
+          <div class="ob-dots" role="progressbar" aria-label="Setup progress" aria-valuemin={1} aria-valuemax={order.length} aria-valuenow={index + 1} aria-valuetext={`Step ${index + 1} of ${order.length}: ${STEP_NAMES[step]}`}>
+            {order.map((id, i) => (
               <span key={id} class={cx('ob-dot', i === index && 'ob-dot--active', i < index && 'ob-dot--done')} />
             ))}
           </div>

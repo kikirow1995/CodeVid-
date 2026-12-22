@@ -51,8 +51,13 @@ export function downloadErrorMessage(e: unknown): { message: string; quiet: bool
       return { message: 'Download cancelled.', quiet: true };
     case 'too_large':
       return { message: 'That file is too large to save from Claude. Export a shorter or smaller version.', quiet: false };
+    case 'not_signed': // a .mov made by the app itself: older iPhones make those (no MP4 sound encoder)
+      return { message: "Claude can't save MOV videos. Export again with the Real-time method to get an MP4.", quiet: false };
     case 'rejected_extension':
+    case 'extension_not_enabled':
       return { message: "Claude can't save this file type.", quiet: false };
+    case 'host_unavailable':
+      return { message: "This version of the Claude app can't save files. Open CodeVid in a browser or on a computer to save it.", quiet: false };
     case 'rate_limited':
       return { message: 'Too many downloads at once. Wait a moment and try again.', quiet: false };
     default:

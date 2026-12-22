@@ -24,7 +24,7 @@ import {
 import type { AssetMeta, ID, MediaCapability, Project } from '../../../types';
 import { actions } from '../../../app/actions';
 import { getServices } from '../../../app/container';
-import { currentProject } from '../../../app/state';
+import { currentProject, inClaudeApp } from '../../../app/state';
 import { Button, CodeBlock, EmptyState, ProgressBar, Spinner, confirmDialog, cx, formatBytes, formatDuration, formatRelative, openSheet, pluralize, promptDialog } from '../../kit';
 import { openMenu, type MenuItem } from '../common/menu';
 import { attachToComposer } from '../composer/Composer';
@@ -73,6 +73,8 @@ export function AssetsTab({ project }: { project: Project }) {
   };
 
   const generate = () => fireAndForget(() => openGenerate(project));
+  /** Inside Claude no media provider can be reached. */
+  const canGenerate = !inClaudeApp.value;
 
   return (
     <div class="sd-scroll">
@@ -91,9 +93,11 @@ export function AssetsTab({ project }: { project: Project }) {
               <Button size="sm" icon={Upload} loading={uploading > 0} onClick={() => inputRef.current?.click()}>
                 {uploading > 0 ? 'Adding…' : 'Upload'}
               </Button>
-              <Button size="sm" variant="primary" icon={WandSparkles} onClick={generate}>
-                Generate
-              </Button>
+              {canGenerate && (
+                <Button size="sm" variant="primary" icon={WandSparkles} onClick={generate}>
+                  Generate
+                </Button>
+              )}
             </div>
             <div class="sd-assets__grid">
               {assets.map((a) => (
@@ -108,16 +112,20 @@ export function AssetsTab({ project }: { project: Project }) {
             title="No assets yet"
             action={
               <div class="sd-assets__empty-actions">
-                <Button icon={Upload} loading={uploading > 0} onClick={() => inputRef.current?.click()}>
+                <Button variant={canGenerate ? undefined : 'primary'} icon={Upload} loading={uploading > 0} onClick={() => inputRef.current?.click()}>
                   Upload
                 </Button>
-                <Button variant="primary" icon={WandSparkles} onClick={generate}>
-                  Generate
-                </Button>
+                {canGenerate && (
+                  <Button variant="primary" icon={WandSparkles} onClick={generate}>
+                    Generate
+                  </Button>
+                )}
               </div>
             }
           >
-            Add images, audio or video for Claude to use, or generate them with your media providers. Claude also creates media during runs when a provider key is set.
+            {canGenerate
+              ? 'Add images, audio or video for Claude to use, or generate them with your media providers. Claude also creates media during runs when a provider key is set.'
+              : 'Add your own images, audio or video for Claude to use. Without them, it draws and composes everything itself.'}
           </EmptyState>
         )}
       </div>

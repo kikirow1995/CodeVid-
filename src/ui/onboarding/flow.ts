@@ -4,6 +4,11 @@ import type { Settings } from '../../types';
 export const STEPS = ['welcome', 'connect', 'media', 'finish'] as const;
 export type StepId = (typeof STEPS)[number];
 
+/** Inside Claude the app reaches nothing but Claude: there are no media providers to set up. */
+export function stepsFor(inClaudeApp: boolean): readonly StepId[] {
+  return inClaudeApp ? STEPS.filter((step) => step !== 'media') : STEPS;
+}
+
 export interface StepContext {
   connected: boolean;
   /** Media provider keys saved. */
@@ -41,6 +46,6 @@ export function isConnected(s: Settings, status: ConnectionStatus, inClaudeApp: 
   return !!s.connection.apiKey && status === 'ok';
 }
 
-export function clampStep(i: number): number {
-  return Math.max(0, Math.min(STEPS.length - 1, Math.floor(i)));
+export function clampStep(i: number, count: number = STEPS.length): number {
+  return Math.max(0, Math.min(count - 1, Math.floor(i)));
 }

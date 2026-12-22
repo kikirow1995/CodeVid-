@@ -400,6 +400,25 @@ describe('ClaudeAppConnection.complete', () => {
   });
 });
 
+describe('ClaudeAppConnection.testConnection', () => {
+  it('uses the account only when asked to, with one tiny request', async () => {
+    const { runtime, sample } = fakeRuntime(answer('OK'));
+    const conn = new ClaudeAppConnection({ runtime });
+    await expect(conn.testConnection()).resolves.toMatchObject({ ok: true });
+    expect(sample).not.toHaveBeenCalled();
+    await expect(conn.testConnection({ ask: true })).resolves.toMatchObject({ ok: true, message: 'Claude is ready.' });
+    expect(sample).toHaveBeenCalledOnce();
+    expect(sample.mock.calls[0][1]).toMatchObject({ modelTier: 'quick', effort: 'low', cache: false });
+  });
+
+  it('says so when the viewer refuses', async () => {
+    const { runtime } = fakeRuntime(async () => Promise.reject({ code: 'not_granted', message: 'declined' }));
+    const r = await new ClaudeAppConnection({ runtime }).testConnection({ ask: true });
+    expect(r.ok).toBe(false);
+    expect(r.message).toMatch(/isn't allowed to use Claude.*Allow access/);
+  });
+});
+
 describe('ClaudeAppConnection runtime loading', () => {
   it('reports unavailable when the runtime declines', async () => {
     const runtime: ClaudeRuntime = { use: vi.fn(async () => null) };

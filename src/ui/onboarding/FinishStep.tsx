@@ -12,6 +12,7 @@ export function FinishStep() {
   const connected = isConnected(s, connectionState.value.status, inClaudeApp.value);
   const providers = providerCatalog().filter((p) => s.providers.keys[p.id]);
   const modelCount = activeModels.value.length;
+  const inClaude = inClaudeApp.value;
 
   const claudeText = connected
     ? s.connection.mode === 'claude-app'
@@ -34,11 +35,11 @@ export function FinishStep() {
         <Check ok={connected} icon={Sparkles} title="Claude">
           {claudeText}
         </Check>
-        <Check ok={providers.length > 0} soft icon={Wand} title="Realistic media">
-          {providers.length > 0 ? providers.map((p) => p.name).join(', ') : 'Built-in graphics, music and sound. Add providers any time.'}
+        <Check ok={inClaude || providers.length > 0} soft icon={Wand} title={inClaude ? 'Graphics and sound' : 'Realistic media'}>
+          {providers.length > 0 ? providers.map((p) => p.name).join(', ') : `Built-in graphics, music and sound.${inClaude ? '' : ' Add providers any time.'}`}
         </Check>
         <Check ok icon={HardDrive} title="Private by design">
-          Projects stay on this device. Keys only go to the services you chose.
+          Projects stay on this device.{inClaude ? '' : ' Keys only go to the services you chose.'}
         </Check>
       </ul>
       <p class="ob-tip">

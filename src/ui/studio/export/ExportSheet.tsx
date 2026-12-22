@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { Clapperboard, Download, FileCode2, Gauge, Package, Share, Timer, TriangleExclamationPoint, VolumeX, X } from 'lucide-preact';
 import type { ID, Project } from '../../../types';
 import { actions } from '../../../app/actions';
-import { currentProject, exportJobs, type ExportJob } from '../../../app/state';
+import { currentProject, exportJobs, inClaudeApp, type ExportJob } from '../../../app/state';
 import { Button, ProgressBar, Segmented, Slider, Toggle, cx, formatBytes, formatDuration, openSheet } from '../../kit';
 import { previewState } from '../store';
 import { now, retainTicker } from '../lib/reactive';
@@ -16,6 +16,7 @@ import {
   estimateBytes,
   etaLabel,
   exportDims,
+  formatHint,
   formatName,
   loadExportPrefs,
   missingSound,
@@ -195,16 +196,14 @@ function VideoForm({ project, failed, cancelled }: { project: Project; failed?: 
     );
   };
 
-  const formatHint =
-    prefs.container === 'webm'
-      ? 'WebM is smaller but some apps (and iPhones) can’t play it.'
-      : mp4 === false
-        ? prefs.container === 'mp4'
-          ? 'This browser can’t write MP4 with this method. Try the other method, or pick Auto to get WebM.'
-          : 'This browser can’t write MP4 here, so you’ll get WebM.'
-        : method === 'smooth' && prefs.includeAudio && uses?.audio && !canEncodeAudio()
-          ? 'With sound, this browser writes a MOV file. Photos and most apps open it.'
-          : 'MP4 plays everywhere and is best for sharing.';
+  const hint = formatHint({
+    container: prefs.container,
+    method,
+    mp4,
+    mov: method === 'smooth' && prefs.includeAudio && !!uses?.audio && !canEncodeAudio(),
+    inClaudeApp: inClaudeApp.value,
+    realtimeOk,
+  });
 
   return (
     <div class="sd-export__form">
@@ -263,7 +262,7 @@ function VideoForm({ project, failed, cancelled }: { project: Project; failed?: 
       <div class="sd-export__field">
         <span class="sd-export__label">Format</span>
         <Segmented label="Format" options={FORMAT_OPTIONS} value={prefs.container} onChange={(v) => set('container', v)} />
-        <span class="sd-export__hint">{formatHint}</span>
+        <span class="sd-export__hint">{hint}</span>
       </div>
 
       <Toggle
@@ -348,7 +347,7 @@ function ExportProgress({ job }: { job: ExportJob }) {
 
 function ExportResult({ job, onAnother, onClose }: { job: ExportJob; onAnother(): void; onClose(): void }) {
   const r = job.result!;
-  const missing = missingSound(r);
+  const missing = missingSound(r, inClaudeApp.value);
   return (
     <div class="sd-export__result">
       <div class="sd-export__video" style={r.width && r.height ? { aspectRatio: `${r.width} / ${r.height}` } : undefined}>
@@ -362,7 +361,7 @@ function ExportResult({ job, onAnother, onClose }: { job: ExportJob; onAnother()
         <div class="sd-banner sd-banner--warn" role="note">
           <VolumeX size={18} aria-hidden="true" />
           <span class="sd-banner__text">{missing.text}</span>
-          {missing.voice && (
+          {missing.voice && !inClaudeApp.value && (
             <Button
               size="sm"
               onClick={() => {

@@ -1,16 +1,14 @@
-/** Connection: Claude account (inside the Claude app) or an Anthropic API key, plus a custom base URL. */
+/** Connection: the viewer's Claude account inside the Claude app; elsewhere an Anthropic API key and an optional base URL. */
 import { ExternalLink, KeyRound, PlugZap, ShieldCheck, Sparkles } from 'lucide-preact';
 import { actions } from '../../../app/actions';
 import { connectionState, inClaudeApp, online, settings } from '../../../app/state';
-import { Badge, Button, Segmented } from '../../kit';
-import { attempt, tick } from '../../shell/guard';
+import { Badge, Button } from '../../kit';
+import { attempt } from '../../shell/guard';
 import { connectionKeyStatus } from '../connection-status';
 import { EndpointField, Group, Note, Panel, Row } from '../parts';
 import { ANTHROPIC_KEY_URL, looksLikeAnthropicKey } from '../providers-catalog';
 import { SecretField, StatusLine } from '../SecretField';
 import { SharedOriginNote } from '../SharedOriginNote';
-
-type Mode = 'api' | 'claude-app';
 
 export function connectionBadge(): { tone: 'success' | 'danger' | 'neutral' | 'teal'; label: string } {
   const c = connectionState.value;
@@ -38,38 +36,16 @@ function hostOf(url: string | undefined): string | null {
 export function ConnectionSection() {
   const s = settings.value;
   const inClaude = inClaudeApp.value;
-  const mode: Mode = s.connection.mode === 'claude-app' && inClaude ? 'claude-app' : 'api';
   const badge = connectionBadge();
-
-  const choose = (m: Mode) => {
-    if (m === mode) return;
-    tick('light');
-    void attempt(() => actions.updateSettings({ connection: { mode: m } }), "Couldn't switch the connection");
-  };
 
   return (
     <Group id="connection" icon={PlugZap} title="Connection" lead="How CodeVid talks to Claude." aside={<Badge tone={badge.tone}>{badge.label}</Badge>}>
-      <Panel>
-        {inClaude && (
-          <Row label="Connect with" stack>
-            <Segmented<Mode>
-              label="Connect with"
-              value={mode}
-              onChange={choose}
-              options={[
-                { value: 'claude-app', label: 'Claude account', icon: Sparkles },
-                { value: 'api', label: 'API key', icon: KeyRound },
-              ]}
-            />
-          </Row>
-        )}
-        {mode === 'claude-app' ? <ClaudeAccount /> : <ApiKey />}
-      </Panel>
-      {mode === 'api' && <SharedOriginNote />}
+      <Panel>{inClaude ? <ClaudeAccount /> : <ApiKey />}</Panel>
+      {!inClaude && <SharedOriginNote />}
+      <Note icon={inClaude ? KeyRound : Sparkles}>
+        {inClaude ? 'To use an API key instead, open CodeVid in your browser.' : 'Opened inside the Claude app, CodeVid runs on your Claude account instead of a key.'}
+      </Note>
       {!inClaude && (
-        <Note icon={Sparkles}>Opened inside the Claude app, CodeVid can also run on your Claude account instead of a key.</Note>
-      )}
-      {mode === 'api' && (
         <details class="st-advanced">
           <summary>Advanced</summary>
           <Panel>
@@ -96,7 +72,7 @@ function ClaudeAccount() {
   return (
     <>
       <Row label="Your Claude account" hint="Builds run on your Claude plan and count toward its usage limits. Claude asks your permission the first time.">
-        <Button size="sm" loading={checking} disabled={!online.value} onClick={() => void attempt(() => actions.testConnection(), "Couldn't check access")}>
+        <Button size="sm" loading={checking} disabled={!online.value} onClick={() => void attempt(() => actions.testConnection({ ask: true }), "Couldn't check access")}>
           Check
         </Button>
       </Row>

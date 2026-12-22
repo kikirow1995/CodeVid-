@@ -93,6 +93,8 @@ export class InlineParser {
   private emitted = 0;
   private continueFlag = false;
   private ended = false;
+  /** Where the prose after the newest block starts, and how many blocks there were by then. */
+  private closingFrom = { blocks: 0, at: 0 };
   /** Set when pushText() received text that does not extend what was seen before (ignored). */
   diverged = false;
 
@@ -137,6 +139,15 @@ export class InlineParser {
   /** Visible prose outside blocks (markers and fences removed). */
   get prose(): string {
     return this.proseText;
+  }
+
+  /** The prose after the last block: an answer's closing words (all of it when there was no block). */
+  get closing(): string {
+    return this.closingFrom.blocks === this.blocks ? this.proseText.slice(this.closingFrom.at) : '';
+  }
+
+  private get blocks(): number {
+    return this.emitted + this.pending.length;
   }
 
   /** Total operations emitted so far. */
@@ -257,6 +268,7 @@ export class InlineParser {
     } else if (RE.anyEnd.test(line) || RE.fence.test(line)) {
       // Stray END marker or a code fence wrapped around a block: not prose.
     } else {
+      if (this.closingFrom.blocks !== this.blocks) this.closingFrom = { blocks: this.blocks, at: this.proseText.length };
       this.proseText += line + '\n';
     }
   }

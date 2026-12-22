@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_EXPORT_PREFS, estimateBytes, etaLabel, exportDims, formatName, missingSound, sanitizePrefs } from './export-utils';
+import { DEFAULT_EXPORT_PREFS, estimateBytes, etaLabel, exportDims, formatHint, formatName, missingSound, sanitizePrefs } from './export-utils';
 
 describe('export utils', () => {
   it('treats quality as the short side, with even dimensions', () => {
@@ -47,6 +47,19 @@ describe('export utils', () => {
     expect(missingSound({})).toBeNull();
     expect(missingSound({ audio: 'unsupported', method: 'smooth' })?.text).toMatch(/no sound.*Real-time/);
     expect(missingSound({ audio: 'unsupported', method: 'realtime' })?.text).toMatch(/no sound.*Smooth/);
-    expect(missingSound({ audio: 'included', speechMissing: true })).toMatchObject({ voice: true });
+    expect(missingSound({ audio: 'included', speechMissing: true })).toMatchObject({ voice: true, text: expect.stringMatching(/Add a voice service/) });
+    // No voice service can be reached from inside Claude.
+    expect(missingSound({ audio: 'included', speechMissing: true }, true)?.text).toMatch(/Upload a recording/);
+  });
+  it('says which file the export makes, and the way out when it is no use', () => {
+    const base = { container: 'auto', method: 'smooth', mp4: true, mov: false, inClaudeApp: false, realtimeOk: true } as const;
+    expect(formatHint(base)).toMatch(/^MP4 plays everywhere/);
+    expect(formatHint({ ...base, mp4: null })).toMatch(/^MP4 plays everywhere/);
+    expect(formatHint({ ...base, container: 'webm' })).toMatch(/^WebM/);
+    expect(formatHint({ ...base, mp4: false })).toMatch(/you’ll get WebM/);
+    expect(formatHint({ ...base, container: 'mp4', mp4: false })).toMatch(/Try the other method/);
+    expect(formatHint({ ...base, mov: true })).toMatch(/Photos and most apps open it/);
+    expect(formatHint({ ...base, mov: true, inClaudeApp: true })).toMatch(/Claude can’t save.*Pick Real-time/);
+    expect(formatHint({ ...base, mov: true, inClaudeApp: true, realtimeOk: false })).toMatch(/Turn off “Include audio”/);
   });
 });

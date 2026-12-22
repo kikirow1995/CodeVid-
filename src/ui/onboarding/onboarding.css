@@ -583,22 +583,13 @@
 }
 
 /* ───────────── Connect ───────────── */
-.ob-options {
-  display: grid;
-  gap: var(--s-3);
-}
-.ob-option {
+.ob-method {
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
   background: var(--surface);
-  transition: border-color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease);
 }
-.ob-option--selected:not(.ob-option--single) {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-.ob-option__head {
+.ob-method__head {
   display: flex;
   align-items: center;
   gap: var(--s-3);
@@ -610,7 +601,7 @@
   color: inherit;
   text-align: left;
 }
-.ob-option__icon {
+.ob-method__icon {
   flex: none;
   display: grid;
   place-items: center;
@@ -620,53 +611,20 @@
   background: var(--accent-soft);
   color: var(--accent);
 }
-.ob-option__titles {
+.ob-method__titles {
   flex: 1;
   min-width: 0;
   display: grid;
   gap: 2px;
 }
-.ob-option__titles strong {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.ob-method__titles strong {
   font-weight: 650;
 }
-.ob-option__titles > span {
+.ob-method__titles > span {
   color: var(--muted);
   font-size: var(--fs-sm);
 }
-.ob-option__badge {
-  padding: 2px 7px;
-  border-radius: var(--r-pill);
-  background: var(--teal-soft);
-  color: var(--teal);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.ob-option__radio {
-  position: relative;
-  flex: none;
-  width: 22px;
-  height: 22px;
-  border: 2px solid var(--line-strong);
-  border-radius: 50%;
-  transition: border-color var(--dur-2);
-}
-.ob-option--selected .ob-option__radio {
-  border-color: var(--accent);
-}
-.ob-option--selected .ob-option__radio::after {
-  content: '';
-  position: absolute;
-  inset: 3px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-.ob-option__body {
+.ob-method__body {
   padding: 0 var(--s-4) var(--s-4);
   animation: sh-fade-up var(--dur-3) var(--ease) backwards;
 }
@@ -874,7 +832,7 @@
   .ob-ex *::before,
   .ob-ex *::after,
   .ob-spark,
-  .ob-option__body,
+  .ob-method__body,
   .ob-welcome__mark,
   .ob-finish__burst > svg {
     animation: none !important;

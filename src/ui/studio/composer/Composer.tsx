@@ -123,7 +123,7 @@ export function Composer({ project }: { project: Project }) {
       {noConnection ? (
         <div class="sd-banner sd-banner--accent sd-composer__notice">
           <KeyRound size={18} aria-hidden="true" />
-          <span class="sd-banner__text">Connect Claude to start creating — add your API key in Settings.</span>
+          <span class="sd-banner__text">Connect Claude to start creating: add your API key in Settings.</span>
           <Button size="sm" variant="primary" onClick={() => actions.navigate({ name: 'settings', section: 'connection' })}>
             Connect
           </Button>
@@ -131,7 +131,10 @@ export function Composer({ project }: { project: Project }) {
       ) : conn.status === 'error' ? (
         <div class="sd-banner sd-banner--warn sd-composer__notice">
           <KeyRound size={18} aria-hidden="true" />
-          <span class="sd-banner__text">{conn.message || 'Claude isn’t reachable.'} Check your API key in Settings.</span>
+          <span class="sd-banner__text">
+            {conn.message || 'Claude isn’t reachable.'}
+            {conn.mode === 'api' && ' Check your API key in Settings.'}
+          </span>
           <Button size="sm" onClick={() => actions.navigate({ name: 'settings', section: 'connection' })}>
             Settings
           </Button>
