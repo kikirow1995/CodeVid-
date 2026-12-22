@@ -8,6 +8,11 @@
  * Reloads use a fresh FrameLoader (and a fresh iframe element): stale messages of older loads
  * can never match, and frame navigations never add entries to the app's session history.
  * Timeouts turn a silent frame into a failure the owner can show ("could not load").
+ *
+ * A healthy frame fires exactly two load events: preview.html, then the document written into it.
+ * One more means the piece sent its frame somewhere else (location changes, meta refresh). The
+ * loader then stops listening and reports it, and the owner removes the frame, so another page can
+ * neither stay on screen inside the app nor keep talking to it.
  */
 import type { CVBoot, FrameMessage, HostMessage } from '../../runtime/src/bridge-protocol';
 import { transferList } from './boot';
@@ -63,6 +68,11 @@ export function browserFrameEnv(): FrameEnv {
   };
 }
 
+/** preview.html, then the document written into it. */
+const EXPECTED_LOADS = 2;
+/** After location.reload(), preview.html announces itself (`rebooted`): time to wait for that. */
+const REBOOT_GRACE_MS = 250;
+
 export interface FramePayload {
   html: string;
   boot: CVBoot;
@@ -72,7 +82,9 @@ export type FrameFailure =
   | { stage: 'prepare'; message: string; error: unknown }
   | { stage: 'boot'; message: string }
   | { stage: 'post'; message: string; error: unknown }
-  | { stage: 'ready'; message: string };
+  | { stage: 'ready'; message: string }
+  /** The piece navigated its frame away. The loader is disposed; the owner must remove the iframe. */
+  | { stage: 'navigated'; message: string };
 
 export interface FrameHandlers {
   /** A message of this load: right window, right channel. Never 'cv:boot-ready'. */
@@ -130,6 +142,7 @@ export class FrameLoader {
   private bootSeen = false;
   private payload: FramePayload | null = null;
   private channel: string | null = null;
+  private loads = 0;
   private readonly timers = new Set<unknown>();
 
   constructor(
@@ -221,8 +234,16 @@ export class FrameLoader {
   };
 
   private readonly onLoad = (): void => {
-    // preview.html posts cv:boot-ready while it parses; a load without it means the page failed.
+    this.loads++;
+    // preview.html posts cv:boot-ready right after its load event; none at all means the page failed.
     if (this.phase === 'waiting' && !this.bootSeen) this.arm(this.timings.bootReadyAfterLoadMs, this.onBootTimeout);
+    if ((this.phase === 'loaded' || this.phase === 'ready') && this.loads === EXPECTED_LOADS + 1) this.arm(REBOOT_GRACE_MS, this.onNavigated);
+  };
+
+  private readonly onNavigated = (): void => {
+    if (this.phase !== 'loaded' && this.phase !== 'ready') return;
+    this.dispose();
+    this.handlers.failure({ stage: 'navigated', message: MESSAGES.pieceNavigated });
   };
 
   private readonly onBootTimeout = (): void => {

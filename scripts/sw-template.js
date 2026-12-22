@@ -4,17 +4,14 @@
  *
  * Strategy
  *  - Cross-origin requests (Anthropic API, media providers, CDNs) are never touched or cached.
- *  - Navigations: network first (latest deploy when online), the precached app shell when
- *    offline or when the network is too slow.
- *  - Precached content-hashed build files: cache first (immutable).
- *  - Precached files without a content hash in their name (runtime/*.js, preview.html, icons,
- *    manifest): network first with the precached copy as fallback, so a page loaded from the
- *    network never mixes a new app with an old runtime.
- *  - Other same-origin GETs: network; offline, any version's cached copy (a newer build that is
- *    installed but still waiting may have it).
- *  - Install copies unchanged files from the previous version's cache (per-file revisions), so
+ *  - This build's own files (app shell, bundles, runtime, icons) come from this version's cache:
+ *    the app opens at once on any connection, and never mixes files of two builds.
+ *  - A new deploy installs in the background and waits. It takes over when the user taps "Reload"
+ *    ({ type: 'SKIP_WAITING' }) or the next time the app starts with no window open.
+ *  - Install checks every file against its content revision (a CDN can still serve the previous
+ *    deploy's copy for a while) and copies unchanged files from the previous version's cache, so
  *    an update downloads only what changed. Activate deletes old caches of this app only.
- *  - { type: 'SKIP_WAITING' } activates a waiting update (the app's "Reload" button).
+ *  - Other same-origin GETs: network; offline, any version's cached copy.
  */
 'use strict';
 
@@ -28,8 +25,6 @@ const BASE = new URL('./', self.location.href);
 const CACHE_PREFIX = 'codevid-precache:' + BASE.pathname + ':';
 const CACHE_NAME = CACHE_PREFIX + BUILD_ID;
 const REV_HEADER = 'x-codevid-rev';
-const NAV_TIMEOUT_MS = 4000;
-const ASSET_TIMEOUT_MS = 3000;
 
 const ENTRIES = new Map(PRECACHE.map(([path, rev, immutable]) => [new URL(path, BASE).href, { rev, immutable: immutable === 1 }]));
 const SHELL_URL = new URL('index.html', BASE).href;
@@ -81,11 +76,29 @@ async function previousCaches() {
   return Promise.all(names.filter((n) => n.startsWith(CACHE_PREFIX) && n !== CACHE_NAME).map((n) => self.caches.open(n)));
 }
 
+/** The content revision the build gives a file: the start of its SHA-256 (see vite-sw-plugin.ts). */
+async function revisionOf(response) {
+  const hash = new Uint8Array(await self.crypto.subtle.digest('SHA-256', await response.arrayBuffer()));
+  return Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+}
+
+async function download(url, rev, immutable) {
+  const get = async (address) => {
+    const response = await self.fetch(new Request(address, { cache: 'no-cache', credentials: 'same-origin' }));
+    if (!response.ok) throw new Error('Precaching ' + url + ' failed: HTTP ' + response.status);
+    return response;
+  };
+  const response = await get(url);
+  if (immutable || (await revisionOf(response.clone())) === rev) return response;
+  // Another deploy's copy, or a host that rewrites files. A fresh address settles the first case.
+  return get(url + '?v=' + rev);
+}
+
 async function precache() {
   const cache = await self.caches.open(CACHE_NAME);
   const older = await previousCaches();
   await Promise.all(
-    [...ENTRIES].map(async ([url, { rev }]) => {
+    [...ENTRIES].map(async ([url, { rev, immutable }]) => {
       const current = await cache.match(url);
       if (current && current.headers.get(REV_HEADER) === rev) return;
       for (const old of older) {
@@ -95,9 +108,7 @@ async function precache() {
           return;
         }
       }
-      const response = await self.fetch(new Request(url, { cache: 'no-cache', credentials: 'same-origin' }));
-      if (!response.ok) throw new Error('Precaching ' + url + ' failed: HTTP ' + response.status);
-      await cache.put(url, await stamp(response, rev));
+      await cache.put(url, await stamp(await download(url, rev, immutable), rev));
     }),
   );
 }
@@ -123,43 +134,15 @@ self.addEventListener('message', (event) => {
   else if (data.type === 'GET_VERSION' && event.ports && event.ports[0]) event.ports[0].postMessage({ buildId: BUILD_ID });
 });
 
-function withTimeout(promise, ms) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('timeout')), ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
-}
-
-/** Network first; the cached copy when the network fails, errors (5xx) or is too slow. */
-async function networkFirst(request, cached, timeoutMs) {
-  const network = self.fetch(request);
-  if (!cached) return network;
-  network.catch(() => undefined);
-  try {
-    const response = await withTimeout(network, timeoutMs);
-    return response.status >= 500 ? cached : response;
-  } catch (error) {
-    return cached;
-  }
-}
-
 async function handleNavigation(request) {
   const url = new URL(request.url);
   const own = keyFor(url);
   // The app shell answers any in-scope page; other precached pages (preview.html) answer for themselves.
-  const fallbackKey = own && own !== SHELL_URL ? own : request.destination === 'iframe' ? null : SHELL_URL;
-  const cached = fallbackKey ? await cachedCopy(fallbackKey) : undefined;
+  const key = own || (request.destination === 'iframe' ? null : SHELL_URL);
+  const cached = key ? await cachedCopy(key) : undefined;
+  if (cached) return cached;
   try {
-    return await networkFirst(request, cached, NAV_TIMEOUT_MS);
+    return await self.fetch(request);
   } catch (error) {
     return new Response('<!doctype html><meta charset="utf-8"><title>Offline</title><p style="font:16px system-ui;padding:24px">You are offline. Connect to the internet and reload.</p>', {
       status: 503,
@@ -168,29 +151,25 @@ async function handleNavigation(request) {
   }
 }
 
-async function refill(key, response, rev) {
+/** Put an evicted file back, unless the server has another build's copy of it by now. */
+async function refill(key, response, entry) {
   try {
+    if (!entry.immutable && (await revisionOf(response.clone())) !== entry.rev) return;
     // Only into this version's cache, and only while it exists (an old worker must not re-create its cache).
     if (!(await self.caches.has(CACHE_NAME))) return;
     const cache = await self.caches.open(CACHE_NAME);
-    await cache.put(key, await stamp(response, rev));
+    await cache.put(key, await stamp(response, entry.rev));
   } catch (error) {
     // Quota or a broken body: the response was still served.
   }
 }
 
 async function handlePrecached(event, key) {
-  const request = event.request;
   const cached = await cachedCopy(key);
-  const entry = ENTRIES.get(key);
-  if (entry.immutable) {
-    if (cached) return cached;
-    // Evicted entry: serve from the network and put it back in the background.
-    const response = await self.fetch(request);
-    if (response.ok) event.waitUntil(refill(key, response.clone(), entry.rev));
-    return response;
-  }
-  return networkFirst(request, cached, ASSET_TIMEOUT_MS);
+  if (cached) return cached;
+  const response = await self.fetch(event.request);
+  if (response.ok) event.waitUntil(refill(key, response.clone(), ENTRIES.get(key)));
+  return response;
 }
 
 self.addEventListener('fetch', (event) => {

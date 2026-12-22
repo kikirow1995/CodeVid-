@@ -132,6 +132,7 @@ export class PreviewHost implements PreviewController {
   private flow = false;
   private ro: ResizeObserver | null = null;
   private restorePosition: string | null = null;
+  private stopRunning: () => void;
 
   constructor(
     private readonly ctx: PreviewContext,
@@ -143,6 +144,7 @@ export class PreviewHost implements PreviewController {
     this.project = project;
     this.prefs = { playing: opts.autoplay !== false, muted: opts.muted === true, volume: 1, rate: 1, debug: opts.debug === true };
     this.st = initialPreviewState(this.prefs.muted);
+    this.stopRunning = ctx.running(project.id);
     const [w, h] = aspectOf(project.aspect);
     this.ratio = w / h;
 
@@ -216,6 +218,10 @@ export class PreviewHost implements PreviewController {
       return;
     }
     const startAt = prev.id === project.id ? this.currentTime() : 0;
+    if (prev.id !== project.id) {
+      this.stopRunning();
+      this.stopRunning = this.ctx.running(project.id);
+    }
     this.project = project;
     this.built = null;
     this.setAspect(project.aspect);
@@ -336,6 +342,7 @@ export class PreviewHost implements PreviewController {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.stopRunning();
     const env = this.ctx.env;
     this.clearStartedTimer();
     if (this.emitTimer !== null) env.clearTimeout(this.emitTimer);
@@ -500,7 +507,9 @@ export class PreviewHost implements PreviewController {
 
   private onFrameFailure(layer: Layer, f: FrameFailure): void {
     if (this.destroyed || layer !== this.current) return;
-    this.fail(layer, f.message, f.stage === 'prepare' ? 'start' : 'timeout');
+    // Whatever page the piece opened goes away; the overlay explains, and Restart loads it afresh.
+    if (f.stage === 'navigated') layer.iframe.remove();
+    this.fail(layer, f.message, f.stage === 'prepare' ? 'start' : f.stage === 'navigated' ? 'runtime' : 'timeout');
   }
 
   private fail(layer: Layer, message: string, kind: SerializedError['kind']): void {

@@ -6,8 +6,10 @@
   CodeVid preview frame. Loaded by the app in
   <iframe sandbox="allow-scripts allow-pointer-lock" allow="autoplay; fullscreen; gamepad; accelerometer; gyroscope">
   so generated code runs in an opaque origin: it cannot read the app's storage, cookies or API keys.
-  This policy blocks all network access except fonts and well-known script CDNs.
-  The bootstrap below waits for { type: 'host:load', html, boot } from the parent and writes `html`
+  This policy blocks network requests except to Google Fonts and three script CDNs; the script below
+  closes what no policy covers (WebRTC, and nested frames that would bring it back). The app's own
+  frame-src policy keeps this frame from navigating to another site.
+  The bootstrap waits for { type: 'host:load', html, boot } from the parent and writes `html`
   into this document (see runtime/src/bridge-protocol.ts).
 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src data: blob: https://fonts.gstatic.com; img-src data: blob: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com; media-src data: blob:; connect-src data: blob: https://fonts.googleapis.com https://fonts.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com; worker-src blob:; child-src blob:; frame-src 'none'; form-action 'none'; base-uri 'none'">
@@ -24,9 +26,82 @@
   'use strict';
   var parentWin = window.parent;
   var loaded = false;
+  // Captured before any project code runs, which can then replace the originals without effect here.
+  var apply = Reflect.apply;
+  var docProto = Document.prototype;
+  var writeDoc = docProto.write;
+  var closeDoc = docProto.close;
+  var warn = console.warn.bind(console);
+
   function post(msg) {
     try { parentWin.postMessage(msg, '*'); } catch (e) { /* host gone */ }
   }
+
+  function seal(target, name, value) {
+    try { Object.defineProperty(target, name, { value: value, writable: false, configurable: false }); } catch (e) { /* not there */ }
+  }
+
+  /**
+   * Nested frames are not available: a srcdoc or javascript: frame is a fresh page (frame-src does
+   * not apply to those) where everything sealed below exists again. The observer runs before a
+   * frame that was just inserted can load, and removes it.
+   */
+  function removeNestedFrames() {
+    var FRAMES = 'iframe,frame,object,embed,fencedframe,portal';
+    var find = docProto.querySelectorAll;
+    var findIn = DocumentFragment.prototype.querySelectorAll;
+    var size = Object.getOwnPropertyDescriptor(NodeList.prototype, 'length').get;
+    var remove = Element.prototype.remove;
+    var attach = Element.prototype.attachShadow;
+    var Observer = MutationObserver;
+    var observe = Observer.prototype.observe;
+    var warned = false;
+    function watch(root, search) {
+      function sweep() {
+        var found = apply(search, root, [FRAMES]);
+        var n = apply(size, found, []);
+        for (var i = 0; i < n; i++) apply(remove, found[i], []);
+        if (n && !warned) {
+          warned = true;
+          warn('[CodeVid] Pages inside the piece (iframe, object, embed) are not available in the preview.');
+        }
+      }
+      apply(observe, new Observer(sweep), [root, { childList: true, subtree: true }]);
+    }
+    watch(document, find);
+    seal(Element.prototype, 'attachShadow', function attachShadow(init) {
+      var root = apply(attach, this, [init]);
+      watch(root, findIn);
+      return root;
+    });
+    // These build shadow trees straight from markup, where the observers above would not see a frame.
+    seal(Element.prototype, 'setHTMLUnsafe', undefined);
+    if (window.ShadowRoot) seal(ShadowRoot.prototype, 'setHTMLUnsafe', undefined);
+    seal(Document, 'parseHTMLUnsafe', undefined);
+  }
+
+  /** Close the ways out that CSP does not cover. Runs before the piece's document is written. */
+  function lockDown() {
+    ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCIceCandidate', 'RTCSessionDescription', 'WebTransport'].forEach(function (name) {
+      seal(window, name, undefined);
+    });
+    removeNestedFrames();
+    ['open', 'write', 'writeln'].forEach(function (name) {
+      var refuse = function () {
+        warn('[CodeVid] document.' + name + '() is not available in a piece. Create elements instead.');
+      };
+      seal(docProto, name, refuse);
+      seal(document, name, refuse);
+    });
+    // Following a link would replace the piece: links work in the exported file.
+    window.addEventListener('click', function (ev) {
+      var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+      if (!a || /^\s*(#|javascript:)/i.test(a.getAttribute('href'))) return;
+      ev.preventDefault();
+      warn('[CodeVid] The preview does not follow links: ' + a.getAttribute('href'));
+    });
+  }
+
   window.addEventListener('message', function (ev) {
     if (ev.source !== parentWin || loaded) return;
     var d = ev.data;
@@ -34,10 +109,17 @@
     loaded = true;
     window.__CV_BOOT__ = d.boot;
     document.open();
-    document.write(d.html);
-    document.close();
+    lockDown();
+    // Declarative shadow roots would hide a nested frame from the observers.
+    apply(writeDoc, document, [d.html.replace(/shadowroot(?=mode)/gi, 'data-shadowroot')]);
+    apply(closeDoc, document, []);
   });
-  post({ type: 'cv:boot-ready', v: 1 });
+
+  // Announced after this page's own load event, so the host sees exactly two loads: this page and
+  // the written document. A third means the piece left the preview (see src/preview/frame.ts).
+  function announce() { post({ type: 'cv:boot-ready', v: 1 }); }
+  if (document.readyState === 'complete') announce();
+  else window.addEventListener('load', function () { setTimeout(announce, 0); });
 })();
 </script>
 </body>

@@ -139,11 +139,33 @@ export interface RouterOptions {
   onChange?(next: Route, prev: Route): void;
 }
 
-/** Install the router with the initial route (replaces the current history entry). Idempotent. */
+/** The screens above a route, outermost first: #/settings/models → [projects, settings]. */
+function ancestors(r: Route): Route[] {
+  const chain: Route[] = [];
+  for (let up = parentRoute(r); up; up = parentRoute(up)) chain.unshift(up);
+  return chain;
+}
+
+/**
+ * Install the router with the initial route (replaces the current history entry). Idempotent.
+ * A cold start on an inner screen (deep link, restored tab) gets the screens above it as history
+ * entries, so the system back button leads there instead of closing the installed app.
+ */
 export function startRouter(initial: Route, opts: RouterOptions = {}): void {
   onChange = opts.onChange;
-  depth = depthOf(history.state) ?? 0;
-  history.replaceState({ ...(history.state as object | null), cv: depth } satisfies HistoryStamp, '', urlFor(initial, opts.dropParams));
+  const known = depthOf(history.state);
+  const above = known === undefined ? ancestors(initial) : [];
+  if (above.length) {
+    [...above, initial].forEach((r, i) => {
+      const stamp: HistoryStamp = { cv: i };
+      if (i === 0) history.replaceState(stamp, '', urlFor(r, opts.dropParams));
+      else history.pushState(stamp, '', urlFor(r));
+    });
+    depth = above.length;
+  } else {
+    depth = known ?? 0;
+    history.replaceState({ ...(history.state as object | null), cv: depth } satisfies HistoryStamp, '', urlFor(initial, opts.dropParams));
+  }
   setRoute(initial);
   if (!listening) {
     listening = true;

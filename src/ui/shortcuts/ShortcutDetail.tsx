@@ -7,7 +7,7 @@ import { Badge, Button, CodeBlock, EmptyState, IconButton, Markdown, Skeleton, c
 import { openMenu, type MenuItem } from '../studio/common/menu';
 import { library, libraryStatus } from './library-store';
 import { openShortcut } from './LibraryView';
-import { deleteShortcut, duplicateShortcut, proposalTarget, restoreVersion, setStatus, startFromTemplate } from './shortcut-actions';
+import { deleteShortcut, duplicateShortcut, isImportedProposal, proposalTarget, restoreVersion, setStatus, startFromTemplate } from './shortcut-actions';
 import { openShortcutEditor } from './ShortcutEditor';
 import { contentMode, originLabel, shortcutKindLabel, winRate } from './shortcut-utils';
 import './shortcuts.css';
@@ -151,7 +151,9 @@ function Detail({ s }: { s: Shortcut }) {
           <div class="sc-review" role="region" aria-label="Review">
             <p>
               {target
-                ? `Claude proposes this as an update to “${target}”. Approving replaces its content; the old version stays in its history.`
+                ? isImportedProposal(s)
+                  ? `This came with a file you imported and would replace “${target}”${s.kind === 'code' ? ' in every project that uses it. Read the code before you approve it' : ''}. The old version stays in its history.`
+                  : `Claude proposes this as an update to “${target}”. Approving replaces its content; the old version stays in its history.`
                 : 'Claude learned this while working. Approve it to let Claude use it in future runs.'}
             </p>
             <div class="sc-review__actions">

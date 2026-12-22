@@ -7,6 +7,8 @@ import './ui/kit/kit.css';
 import { App } from './app';
 import { startApp } from './ui/shell/boot';
 
-render(<App />, document.getElementById('app')!);
+const root = document.getElementById('app')!;
+root.textContent = ''; // the static splash of index.html
+render(<App />, root);
 // actions.init() (app-core) loads settings/projects and wires services; failures surface on the fatal screen.
 void startApp();

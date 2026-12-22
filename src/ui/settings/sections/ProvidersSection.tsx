@@ -7,6 +7,7 @@ import { Select } from '../../kit';
 import { attempt } from '../../shell/guard';
 import { EndpointField, Group, Note, Panel, Row } from '../parts';
 import { ProviderCard } from '../ProviderCard';
+import { SharedOriginNote } from '../SharedOriginNote';
 import { CAPABILITIES, CAPABILITY_LABEL, providerCatalog, providersFor } from '../providers-catalog';
 import { saveSettings } from '../save';
 
@@ -22,6 +23,7 @@ export function ProvidersSection() {
       title="Media providers"
       lead="Optional. Add a key so agents can generate realistic images, video, voices and music. Each key stays on this device and is sent only to its provider."
     >
+      <SharedOriginNote />
       <div class="st-providers">
         {catalog.map((info) => (
           <ProviderCard key={info.id} info={info} detailed />

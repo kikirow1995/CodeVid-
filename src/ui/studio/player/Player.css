@@ -326,6 +326,7 @@ button.sd-pill::after {
   font-weight: 650;
 }
 /* Offline: cover the frame completely (the browser's own error page would show through otherwise). */
+.sd-player__overlay--held,
 .sd-player__overlay--offline {
   z-index: 3;
   background: radial-gradient(120% 90% at 50% 0%, #1b1d26 0%, #08090c 70%);

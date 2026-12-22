@@ -167,17 +167,24 @@ export interface TestContext {
   ctx: PreviewContext;
   builds: { project: PreviewProject; mode: string }[];
   manual: ManualEnv;
+  /** Projects whose code runs in a frame right now. */
+  running: string[];
 }
 
 /** A PreviewContext whose builds return `doc` and whose assets are fixed buffers. */
 export function testContext(opts: { doc?: Partial<BuiltDocument>; assets?: { name: string; bytes: number[] }[]; timings?: Partial<PreviewTimings>; buildError?: Error } = {}): TestContext {
   const manual = manualEnv();
   const builds: { project: PreviewProject; mode: string }[] = [];
+  const running: string[] = [];
   const ctx: PreviewContext = {
     doc: document,
     env: manual.env,
     timings: { ...DEFAULT_TIMINGS, ...opts.timings },
     previewUrl: () => 'http://app.test/preview.html',
+    running: (id) => {
+      running.push(id);
+      return () => void running.splice(running.indexOf(id), 1);
+    },
     build: async (p, mode) => {
       builds.push({ project: p, mode });
       if (opts.buildError) throw opts.buildError;
@@ -192,5 +199,5 @@ export function testContext(opts: { doc?: Partial<BuiltDocument>; assets?: { nam
       failed: [],
     }),
   };
-  return { ctx, builds, manual };
+  return { ctx, builds, manual, running };
 }

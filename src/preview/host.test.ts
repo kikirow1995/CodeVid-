@@ -47,6 +47,7 @@ async function start(env: FrameEnv, f = frame(), i = info()): Promise<string> {
   return channel;
 }
 
+const errorsOf = (h: PreviewHost) => h.state.errors.map((e) => e.message);
 const tick = (time: number, playing = true, duration = 8): Partial<FrameMessage> & { type: 'cv:time' } => ({ type: 'cv:time', time, duration, playing, fps: 60, frame: Math.round(time * 60) });
 
 describe('mount and handshake', () => {
@@ -309,6 +310,50 @@ describe('failures', () => {
     frameSays(env, frame(), { type: 'cv:boot-ready' });
     expect(host.state.status).toBe('error');
     expect(host.state.errors.at(-1)?.message).toBe(MESSAGES.pieceReloadLoop);
+  });
+
+  it('removes the frame of a piece that opened another page, and starts clean on restart', async () => {
+    const t = setup();
+    const { env, host } = t;
+    const channel = await start(env);
+    const el = frame().el;
+    el.dispatchEvent(new Event('load')); // preview.html
+    el.dispatchEvent(new Event('load')); // the written document
+    t.manual.advance(1000);
+    expect(host.state.status).toBe('running');
+
+    el.dispatchEvent(new Event('load')); // …and somewhere else
+    t.manual.advance(1000);
+    expect(host.state.status).toBe('error');
+    expect(host.state.errors.at(-1)).toMatchObject({ message: MESSAGES.pieceNavigated, kind: 'runtime' });
+    expect(el.isConnected).toBe(false);
+    // The other page may know the channel: nothing it says counts.
+    frameSays(env, iframes.frames[0], { type: 'cv:started', info: info() }, channel);
+    expect(host.state.status).toBe('error');
+
+    host.restart();
+    await start(env);
+    expect(host.state.status).toBe('running');
+    expect(host.iframe.isConnected).toBe(true);
+  });
+
+  it('treats a reloaded page as a reload, not as another page', async () => {
+    const t = setup();
+    await start(t.env);
+    for (let i = 0; i < 3; i++) frame().el.dispatchEvent(new Event('load'));
+    frameSays(t.env, frame(), { type: 'cv:boot-ready' }); // location.reload() landed on preview.html again
+    t.manual.advance(1000);
+    expect(errorsOf(t.host)).toEqual([]);
+    expect(t.host.state.loadCount).toBe(2);
+  });
+
+  it('notes which project runs, until the player is destroyed', async () => {
+    const t = setup();
+    expect(t.running).toEqual(['p1']);
+    t.host.update(project({ id: 'p2' }));
+    expect(t.running).toEqual(['p2']);
+    t.host.destroy();
+    expect(t.running).toEqual([]);
   });
 
   it('lists acorn syntax errors and drops the browser duplicates', async () => {

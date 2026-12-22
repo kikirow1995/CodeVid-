@@ -12,14 +12,42 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="CodeVid" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: data: blob:; frame-src 'self' blob: data:; worker-src 'self' blob:; manifest-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: data: blob:; frame-src 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
     <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <!-- Shown until the app's code has loaded (src/main.tsx replaces it with the live splash). -->
+      <style>
+        html, body { margin: 0; background: #0b0c10; }
+        .boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; color: #9aa0ad; font: 14px system-ui, -apple-system, sans-serif; text-align: center; background: radial-gradient(120% 70% at 50% 40%, #1b1013 0%, #0b0c10 62%); }
+        .boot__stage { display: grid; place-items: center; width: 160px; height: 160px; }
+        .boot__stage svg { filter: drop-shadow(0 14px 32px rgba(255, 79, 63, 0.35)); }
+        .boot__bar { width: 120px; height: 3px; border-radius: 3px; background: #2b2f3a; overflow: hidden; }
+        .boot__bar span { display: block; width: 45%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, transparent, #ff4f3f, transparent); animation: boot-bar 1.25s ease-in-out infinite; }
+        .boot__slow { margin: 0; visibility: hidden; animation: boot-slow 1ms 12s forwards; }
+        .boot a { color: #f2f3f5; }
+        @keyframes boot-bar { from { transform: translateX(-110%); } to { transform: translateX(280%); } }
+        @keyframes boot-slow { to { visibility: visible; } }
+        @media (prefers-reduced-motion: reduce) { .boot__bar span { animation: none; } }
+      </style>
+      <div class="boot" role="status" aria-label="Starting CodeVid Studio">
+        <div class="boot__stage">
+          <svg width="84" height="84" viewBox="0 0 48 48" aria-hidden="true">
+            <defs><linearGradient id="boot-g" x1="4" y1="2" x2="44" y2="46" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff8a3d" /><stop offset="0.55" stop-color="#ff4f3f" /><stop offset="1" stop-color="#e8265a" /></linearGradient></defs>
+            <rect x="2" y="2" width="44" height="44" rx="14" fill="url(#boot-g)" />
+            <path d="M16.5 17.5 10.5 24l6 6.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M21.5 15.6c0-1.5 1.6-2.4 2.9-1.7l13.2 8.4c1.2.8 1.2 2.6 0 3.4l-13.2 8.4c-1.3.8-2.9-.1-2.9-1.7Z" fill="#fff" />
+          </svg>
+        </div>
+        <div class="boot__bar" aria-hidden="true"><span></span></div>
+        <p class="boot__slow">This is taking longer than usual. <a href="./">Try again</a></p>
+        <noscript>CodeVid Studio needs JavaScript. Turn it on in your browser's settings, then reload.</noscript>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

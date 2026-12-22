@@ -23,7 +23,7 @@ import { actions } from '../../../app/actions';
 import { online } from '../../../app/state';
 import { Button, IconButton, Spinner, cx } from '../../kit';
 import { aspectValue, extrapolateTime, formatClock, isPortraitAspect } from '../lib/player-layout';
-import { buildFixPrompt } from '../lib/run-format';
+import { CRASH_FIX_PROMPT, buildFixPrompt } from '../lib/run-format';
 import { fireAndForget } from '../lib/safe';
 import { useStableComputed } from '../lib/reactive';
 import { previewController, previewState, previewStateAt, theater } from '../store';
@@ -205,6 +205,22 @@ export function Player({ project, running }: { project: Project; running: boolea
           <div class="sd-player__overlay sd-player__overlay--error" role="alert">
             <TriangleExclamationPoint size={22} aria-hidden="true" />
             <p>{mount.error}</p>
+          </div>
+        )}
+
+        {mount.held && (
+          <div class="sd-player__overlay sd-player__overlay--held" role="status">
+            <TriangleExclamationPoint size={22} aria-hidden="true" />
+            <p class="sd-player__overlay-title">This project stopped the app last time</p>
+            <p class="sd-player__overlay-note">It froze or used too much memory while playing. You can edit its code, or go back to an earlier version in History.</p>
+            <div class="sd-player__overlay-actions">
+              <Button size="sm" variant="secondary" icon={Play} onClick={mount.release} disabled={running}>
+                Play anyway
+              </Button>
+              <Button size="sm" variant="primary" icon={Wand} onClick={() => fireAndForget(() => actions.startRun({ prompt: CRASH_FIX_PROMPT }))} disabled={running}>
+                Ask Claude to fix
+              </Button>
+            </div>
           </div>
         )}
 

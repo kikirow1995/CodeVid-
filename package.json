@@ -14,7 +14,7 @@
     "test": "vitest run",
     "test:e2e": "node tests/e2e/run.mjs",
     "test:e2e:app": "node scripts/e2e-app-core.mjs",
-    "test:e2e:preview": "node tests/e2e/preview/run.mjs",
+    "test:e2e:preview": "node tests/e2e/preview/sandbox.mjs && node tests/e2e/preview/run.mjs",
     "icons": "node scripts/make-icons.mjs"
   },
   "dependencies": {

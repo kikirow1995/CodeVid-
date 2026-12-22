@@ -8,6 +8,7 @@ import { connectionKeyStatus } from '../connection-status';
 import { EndpointField, Group, Note, Panel, Row } from '../parts';
 import { ANTHROPIC_KEY_URL, looksLikeAnthropicKey } from '../providers-catalog';
 import { SecretField, StatusLine } from '../SecretField';
+import { SharedOriginNote } from '../SharedOriginNote';
 
 type Mode = 'api' | 'claude-app';
 
@@ -64,6 +65,7 @@ export function ConnectionSection() {
         )}
         {mode === 'claude-app' ? <ClaudeAccount /> : <ApiKey />}
       </Panel>
+      {mode === 'api' && <SharedOriginNote />}
       {!inClaude && (
         <Note icon={Sparkles}>Opened inside the Claude app, CodeVid can also run on your Claude account instead of a key.</Note>
       )}

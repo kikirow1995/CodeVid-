@@ -8,6 +8,7 @@ export const MESSAGES = {
   runtimeNoReady: 'The preview runtime did not start. Reload the app; if it keeps happening, clear the site data and reinstall it.',
   pieceNotStarted: 'The piece took too long to start. Check the errors below, then tap Reload.',
   pieceReloadLoop: 'The piece keeps reloading its own page. Remove location.reload() from the code and use the CV clock to restart instead.',
+  pieceNavigated: "The piece tried to open another web page, which the preview doesn't allow. Remove the location change or page refresh from the code.",
   captureTimeout: 'Capturing a frame took too long. Try again once the preview is playing.',
   closed: 'The preview was closed.',
   recordBusy: 'A recording is already running. Stop it first.',

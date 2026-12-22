@@ -1,8 +1,8 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import preact from '@preact/preset-vite';
-import { serviceWorkerPlugin } from './scripts/vite-sw-plugin';
-import pkg from './package.json';
+import { serviceWorkerPlugin } from './scripts/vite-sw-plugin.ts';
+import pkg from './package.json' with { type: 'json' };
 
 // `npm run build` → GitHub Pages / any static host (PWA, API-key mode).
 // `npm run build:artifact` → unminified build published as a Claude artifact

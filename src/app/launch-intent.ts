@@ -30,8 +30,8 @@ export function takeDeferredIntent(): LaunchIntent | null {
   return intent;
 }
 
-/** Create the project the shortcut asked for and open it in place of the current screen. */
+/** Create the project the shortcut asked for and open it (back leads to the screen it opened over). */
 export async function runIntent(actions: AppActions, intent: LaunchIntent): Promise<void> {
   const project = await actions.createProject({ kind: intent.newProject });
-  actions.navigate({ name: 'studio', projectId: project.id }, { replace: true });
+  actions.navigate({ name: 'studio', projectId: project.id });
 }

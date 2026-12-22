@@ -16,6 +16,7 @@ import { PreviewHost } from './host';
 import { parseIndexHtml } from './index-html';
 import { isExternalRef, resolveProjectRef } from './paths';
 import { recordVideo } from './record';
+import { createRunningNote } from './running-note';
 import { seedFromId } from './seed';
 
 export { seedFromId };
@@ -38,6 +39,8 @@ export interface PreviewServiceDeps {
 export type PreviewProjectWithKind = PreviewProject & { kind?: ProjectKind };
 
 export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
+  // Created right away: it has to read what the last session left before this one plays anything.
+  const note = createRunningNote();
   let ctx: PreviewContext | null = null;
   // Built on first use, so creating the service never touches the DOM (tests, early init).
   const context = (): PreviewContext => {
@@ -51,6 +54,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       env: deps.frameEnv ?? browserFrameEnv(),
       timings: { ...DEFAULT_TIMINGS, ...deps.timings },
       previewUrl: () => new URL('preview.html', base()).href,
+      running: (projectId) => note.running(projectId),
       build: (project, mode, extras) => buildDocument({ bundles, shortcuts: deps.shortcuts }, project, mode, extras),
       readAssets: (project, signal) => blobs.read(project, signal),
       bootAssets: async (project, signal) => {
@@ -74,6 +78,8 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
     mount: (container, project, opts) => new PreviewHost(context(), container, project, opts ?? {}, record),
     record,
     exportStandaloneHtml: (project) => exportStandaloneHtml(context(), project),
+    crashedLastTime: (projectId) => note.diedRunning(projectId),
+    clearCrash: (projectId) => note.forget(projectId),
   };
 }
 

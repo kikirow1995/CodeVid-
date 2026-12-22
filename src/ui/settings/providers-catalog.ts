@@ -73,6 +73,8 @@ export function maskKey(key: string): string {
 }
 
 export const ANTHROPIC_KEY_URL = 'https://platform.claude.com/keys/api-keys';
+/** Which Claude plans include API credits, and how to claim them. */
+export const API_CREDITS_URL = 'https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers';
 
 export function looksLikeAnthropicKey(key: string): boolean {
   return /^sk-ant-[A-Za-z0-9_-]{8,}$/.test(key.trim());

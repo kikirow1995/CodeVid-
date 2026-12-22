@@ -8,7 +8,8 @@ import { Button, cx } from '../kit';
 import { attempt, tick } from '../shell/guard';
 import { connectionKeyStatus } from '../settings/connection-status';
 import { SecretField, StatusLine } from '../settings/SecretField';
-import { ANTHROPIC_KEY_URL, looksLikeAnthropicKey } from '../settings/providers-catalog';
+import { SharedOriginNote } from '../settings/SharedOriginNote';
+import { ANTHROPIC_KEY_URL, API_CREDITS_URL, looksLikeAnthropicKey } from '../settings/providers-catalog';
 import { newestPerFamily } from '../settings/model-groups';
 
 export function ConnectStep() {
@@ -153,9 +154,16 @@ function ApiKeyDetails() {
         </li>
         <li>
           <CreditCard size={16} aria-hidden="true" />
-          API usage is billed per token by Anthropic, separately from any Claude subscription.
+          <span>
+            API usage is billed per token. Claude Max, Ultra and Team plans include{' '}
+            <a class="st-link" href={API_CREDITS_URL} target="_blank" rel="noopener noreferrer">
+              monthly API credits
+            </a>{' '}
+            you can claim on claude.ai.
+          </span>
         </li>
       </ul>
+      <SharedOriginNote />
     </div>
   );
 }

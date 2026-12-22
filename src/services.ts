@@ -357,6 +357,12 @@ export interface PreviewService {
   ): Promise<RecordResult>;
   /** A single self-contained HTML file (runtime + files + assets inlined) that plays anywhere. */
   exportStandaloneHtml(project: PreviewProject): Promise<Blob>;
+  /**
+   * The app froze or was killed last time while this project's piece ran. Ask before playing it
+   * again; clearCrash() once the user chose to, or once its code changed.
+   */
+  crashedLastTime?(projectId: ID): boolean;
+  clearCrash?(projectId: ID): void;
 }
 
 // ═══════════════════════════════ Providers (src/providers) ═══════════════════════════════

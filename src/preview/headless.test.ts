@@ -122,6 +122,20 @@ describe('runHeadless', () => {
     expect(r.errors.at(-1)?.message).toMatch(/reloaded its own page/);
   });
 
+  it('reports a piece that opens another page', async () => {
+    const t = testContext();
+    const run = createHeadlessRunner(t.ctx)(project());
+    await flush();
+    await started(t, iframes.frames[0]);
+    expect(t.running).toEqual(['p1']);
+    for (let i = 0; i < 3; i++) iframes.frames[0].el.dispatchEvent(new Event('load'));
+    t.manual.advance(1000);
+    const r = await run;
+    expect(r).toMatchObject({ ok: false, timedOut: false });
+    expect(r.errors.at(-1)?.message).toBe(MESSAGES.pieceNavigated);
+    expect(t.running).toEqual([]);
+  });
+
   it('rejects only when the preview itself cannot run', async () => {
     const silent = testContext();
     const run = createHeadlessRunner(silent.ctx)(project());

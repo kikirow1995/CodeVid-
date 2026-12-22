@@ -27,7 +27,7 @@ export function createShortcutService(deps: ShortcutServiceDeps): ShortcutServic
   return new ShortcutLibrary(deps);
 }
 
-export { ShortcutLibrary } from './service';
+export { IMPORT_NOTE, ShortcutLibrary } from './service';
 export type { ShortcutServiceOptions } from './service';
 export { referencedIn, referencedNames } from './references';
 export {

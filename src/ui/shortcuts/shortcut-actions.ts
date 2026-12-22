@@ -2,6 +2,7 @@
 import type { ID, ProjectKind, Shortcut } from '../../types';
 import type { ShortcutDraft, ShortcutSaveResult } from '../../services';
 import { actions } from '../../app/actions';
+import { IMPORT_NOTE } from '../../shortcuts';
 import { confirmDialog } from '../kit';
 import { library, shortcutService } from './library-store';
 import { duplicateDraft } from './shortcut-utils';
@@ -18,6 +19,11 @@ export function proposalTarget(s: Pick<Shortcut, 'status' | 'history'>): string 
   if (s.status !== 'pending') return undefined;
   const note = s.history?.[0]?.note ?? '';
   return /^Proposed update of "([^"]+)"/.exec(note)?.[1];
+}
+
+/** A waiting update that came with an imported file rather than from Claude's own learning. */
+export function isImportedProposal(s: Pick<Shortcut, 'status' | 'history'>): boolean {
+  return s.status === 'pending' && (s.history?.[0]?.note ?? '').endsWith(IMPORT_NOTE);
 }
 
 export async function setStatus(s: Shortcut, status: Shortcut['status']): Promise<Shortcut | null> {
@@ -138,6 +144,21 @@ export async function startFromTemplate(s: Shortcut): Promise<void> {
   }
 }
 
+/**
+ * What an import did, for the toast. Items that would change an existing shortcut are counted in
+ * `added` and in `proposed`: they wait in the review inbox and change nothing until approved.
+ */
+export function importSummary(r: { added: number; updated: number; skipped: number; proposed?: number }): { text: string; tone: 'success' | 'info' } {
+  const proposed = r.proposed ?? 0;
+  const added = Math.max(0, r.added - proposed);
+  const parts = [added && `${added} added`, r.updated && `${r.updated} updated`, r.skipped && `${r.skipped} skipped`].filter(Boolean);
+  const review = proposed
+    ? `${proposed} would change ${proposed === 1 ? 'a shortcut' : 'shortcuts'} you already have: review ${proposed === 1 ? 'it' : 'them'} in the Learning inbox before ${proposed === 1 ? 'it is' : 'they are'} used.`
+    : '';
+  const main = parts.length ? `Imported shortcuts: ${parts.join(', ')}.` : review ? '' : 'Nothing new to import.';
+  return { text: [main, review].filter(Boolean).join(' '), tone: added || r.updated || proposed ? 'success' : 'info' };
+}
+
 export async function importLibrary(file: File): Promise<void> {
   const svc = shortcutService();
   if (!svc) {
@@ -149,9 +170,9 @@ export async function importLibrary(file: File): Promise<void> {
     return;
   }
   try {
-    const { added, updated, skipped } = await svc.importJson(await file.text());
-    const parts = [added && `${added} added`, updated && `${updated} updated`, skipped && `${skipped} skipped`].filter(Boolean);
-    actions.toast(parts.length ? `Imported shortcuts: ${parts.join(', ')}.` : 'Nothing new to import.', added || updated ? 'success' : 'info');
+    const result = await svc.importJson(await file.text());
+    const { text, tone } = importSummary(result);
+    actions.toast(text, tone, result.proposed ? { timeoutMs: 8000 } : undefined);
   } catch (e) {
     actions.toast(message(e, 'That file isn’t a CodeVid shortcuts export.'), 'error');
   }

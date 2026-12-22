@@ -64,8 +64,40 @@ describe('history binding', () => {
     expect(historyDepth()).toBe(1);
   });
 
+  it('a cold start on an inner screen puts the screens above it into history', () => {
+    const entries: string[] = [];
+    const original = { push: history.pushState.bind(history), replace: history.replaceState.bind(history) };
+    history.replaceState(null, '', '/app/?new=video#/settings/models');
+    const record = (kind: 'push' | 'replace') => (state: unknown, title: string, url?: string | URL | null) => {
+      entries.push(`${kind} ${(state as { cv: number }).cv} ${url}`);
+      original[kind](state, title, url);
+    };
+    history.pushState = record('push');
+    history.replaceState = record('replace');
+    try {
+      startRouter({ name: 'settings', section: 'models' }, { dropParams: ['new'] });
+    } finally {
+      history.pushState = original.push;
+      history.replaceState = original.replace;
+    }
+    expect(entries).toEqual(['replace 0 /app/#/projects', 'push 1 /app/#/settings', 'push 2 /app/#/settings/models']);
+    expect(historyDepth()).toBe(2);
+    expect(route.value).toEqual({ name: 'settings', section: 'models' });
+
+    // The system back button lands on the screen above.
+    window.dispatchEvent(new PopStateEvent('popstate', { state: { cv: 1 } }));
+    expect(historyDepth()).toBe(1);
+  });
+
+  it('a reload keeps the history entries it has', () => {
+    history.replaceState({ cv: 3 }, '', '/app/#/studio/p1/code');
+    startRouter({ name: 'studio', projectId: 'p1', tab: 'code' });
+    expect(historyDepth()).toBe(3);
+    expect(history.state).toEqual({ cv: 3 });
+  });
+
   it('back() falls back to the parent screen when there is no in-app entry', () => {
-    history.replaceState(null, '', '/app/#/settings/models');
+    history.replaceState({ cv: 0 }, '', '/app/#/settings/models');
     startRouter({ name: 'settings', section: 'models' });
     goBack();
     expect(route.value).toEqual({ name: 'settings' });

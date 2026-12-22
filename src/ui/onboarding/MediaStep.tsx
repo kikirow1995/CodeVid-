@@ -1,5 +1,6 @@
 /** Step 3 (optional): realistic media providers. CodeVid works without them (procedural graphics and audio). */
 import { ProviderCard } from '../settings/ProviderCard';
+import { SharedOriginNote } from '../settings/SharedOriginNote';
 import { providerCatalog } from '../settings/providers-catalog';
 
 export function MediaStep() {
@@ -17,6 +18,7 @@ export function MediaStep() {
           <ProviderCard key={info.id} info={info} />
         ))}
       </div>
+      <SharedOriginNote />
       <p class="ob-footnote">Keys stay on this device and are sent only to that provider. You can add or change them any time in Settings.</p>
     </div>
   );

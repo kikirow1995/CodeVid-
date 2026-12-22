@@ -7,7 +7,7 @@ import { actions } from '../../app/actions';
 import { Badge, Button, Chip, ChipRow, EmptyState, IconButton, Select, Skeleton, cx, formatRelative } from '../kit';
 import { openMenu } from '../studio/common/menu';
 import { library, libraryError, libraryStatus, refreshLibrary, shortcutService } from './library-store';
-import { deleteShortcut, exportLibrary, importLibrary, proposalTarget, setStatus } from './shortcut-actions';
+import { deleteShortcut, exportLibrary, importLibrary, isImportedProposal, proposalTarget, setStatus } from './shortcut-actions';
 import { openShortcutEditor } from './ShortcutEditor';
 import { KIND_FILTERS, groupLibrary, localSearch, originLabel, resolveHits, shortcutKindLabel, statsLine, type KindFilter, type SortMode } from './shortcut-utils';
 import './shortcuts.css';
@@ -281,7 +281,9 @@ function InboxSection({ items }: { items: Shortcut[] }) {
           <h2 class="sc-inbox__title" id="sc-inbox-title">
             Learning inbox <span class="sc-count sc-count--accent">{items.length}</span>
           </h2>
-          <p class="sc-inbox__sub">Claude learned these while working. Approve the ones it should keep using.</p>
+          <p class="sc-inbox__sub">
+            {items.every((s) => !isImportedProposal(s)) ? 'Claude learned these while working. Approve' : 'New from Claude’s work and from imported files. Approve'} the ones it should keep using.
+          </p>
         </div>
       </div>
       <ul class="sc-inbox__list">

@@ -113,6 +113,7 @@ async function runOnce(ctx: PreviewContext, project: PreviewProject, opts: Headl
   const headless = headlessBootOptions(opts);
   const boot = createBoot(project, { mode: 'headless', muted: true, volume: 1, autoplay: true, libs: doc.libs, assets, headless });
   const iframe = createHiddenFrame(ctx.doc, 'CodeVid headless check');
+  const stopRunning = ctx.running(project.id);
 
   const partial: Partial0 = { errors: [], logs: [], startedMs: null, lastTime: 0 };
   for (const name of failed) {
@@ -130,6 +131,7 @@ async function runOnce(ctx: PreviewContext, project: PreviewProject, opts: Headl
       offAbort();
       loader.dispose();
       iframe.remove();
+      stopRunning();
       settle();
     };
     const elapsed = () => Math.round(env.now() - t0);
@@ -160,7 +162,12 @@ async function runOnce(ctx: PreviewContext, project: PreviewProject, opts: Headl
             break;
         }
       },
-      failure: (f) => finish(() => reject(new Error(f.message))),
+      failure: (f) =>
+        finish(() => {
+          // The piece's own doing, so it belongs in the report; anything else is the check failing.
+          if (f.stage === 'navigated') resolve(timeoutReport(partial, doc.syntaxErrors, elapsed(), f.message, false));
+          else reject(new Error(f.message));
+        }),
       rebooted: () =>
         finish(() =>
           resolve(

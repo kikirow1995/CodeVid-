@@ -47,7 +47,11 @@ export function AboutSection() {
           </p>
           <p>
             When you build, your prompt and project files are sent to Anthropic (or to Claude through the Claude app) to do the work. Media prompts go only to the providers
-            you added keys for. Previews run in a locked-down sandbox.
+            you added keys for.
+          </p>
+          <p>
+            Previews run in a sandbox that can't reach your keys, your other projects or this app, and can only load fonts and code libraries from the web. Still, open project
+            files and shortcut packs only from people you trust: they contain code.
           </p>
           <p>Exported project files never include your keys.</p>
         </div>

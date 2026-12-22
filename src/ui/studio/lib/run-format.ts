@@ -297,6 +297,10 @@ export function normalizeSourcePath(source: string): string {
   return s;
 }
 
+/** Prompt for "Ask Claude to fix" when a project froze the app or ran it out of memory. */
+export const CRASH_FIX_PROMPT =
+  'This project froze the app or ran it out of memory while it was playing. Find what can hang or use too much memory (a loop or recursion that may never end, work or objects that pile up every frame, huge arrays, canvases or images) and fix it without changing how the piece looks and plays.';
+
 /** Prompt for "Ask Claude to fix" built from preview errors (deduped, capped). */
 export function buildFixPrompt(errors: readonly PreviewError[], maxErrors = 8, maxChars = 2400): string {
   const unique: string[] = [];

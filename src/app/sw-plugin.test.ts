@@ -231,6 +231,7 @@ function bootWorker(buildId: string, entries: PrecacheEntry[], caches: ReturnTyp
     fetch: network.fetch,
     clients: { claim: vi.fn(async () => undefined) },
     skipWaiting: vi.fn(async () => undefined),
+    crypto: globalThis.crypto,
     addEventListener: (type: string, fn: Listener) => {
       listeners[type] = fn;
     },
@@ -370,54 +371,74 @@ describe('generated service worker', () => {
     expect(await textOf(sw.fetch(req('data/extra.json')))).toBe('{"x":1}');
   });
 
-  it('serves hashed files cache-first and other precached files network-first', async () => {
+  it('serves this build from its cache on any connection, without asking the network', async () => {
     const network = fakeNetwork(FILES);
     const sw = bootWorker('b1', entriesFor(FILES), fakeCaches(), network);
     await sw.install();
     network.net.calls.length = 0;
-    network.net.files['assets/index-BXk3_a9Z.js'] = 'changed on the server';
-    network.net.files['runtime/codevid.js'] = 'runtime from network';
-    expect(await textOf(sw.fetch(req('assets/index-BXk3_a9Z.js?x=1')))).toBe('app v1');
+    // A newer deploy is on the server; mixing its files with this build's would break the app.
+    for (const file of Object.keys(FILES)) network.net.files[file] = 'next deploy';
+    for (const state of ['online', 'hanging', 'offline'] as const) {
+      network.net.hang = state === 'hanging';
+      network.net.offline = state === 'offline';
+      expect(await textOf(sw.fetch(nav('./?new=video#/projects'))), state).toContain('shell v1');
+      expect(await textOf(sw.fetch(nav('index.html'))), state).toContain('shell v1');
+      expect(await textOf(sw.fetch(nav('some/deep/path'))), state).toContain('shell v1');
+      // A preview iframe gets its own page, never the app shell.
+      expect(await textOf(sw.fetch(nav('preview.html?session=1', 'iframe'))), state).toContain('preview v1');
+      expect(await textOf(sw.fetch(req('assets/index-BXk3_a9Z.js?x=1'))), state).toBe('app v1');
+      expect(await textOf(sw.fetch(req('runtime/codevid.js'))), state).toBe('runtime v1');
+    }
     expect(network.net.calls).toEqual([]);
-    expect(await textOf(sw.fetch(req('runtime/codevid.js')))).toBe('runtime from network');
-    network.net.offline = true;
-    expect(await textOf(sw.fetch(req('runtime/codevid.js')))).toBe('runtime v1');
-    network.net.offline = false;
-    network.net.status = 503;
-    expect(await textOf(sw.fetch(req('runtime/codevid.js')))).toBe('runtime v1');
   });
 
-  it('navigations: network first, the cached shell offline, an offline page as last resort', async () => {
-    const network = fakeNetwork({ ...FILES, 'index.html': '<!doctype html><title>shell v2 (network)</title>' });
-    const sw = bootWorker('b1', entriesFor(FILES), fakeCaches(), fakeNetwork(FILES));
+  it('pages it does not have come from the network, with an offline page as last resort', async () => {
+    const network = fakeNetwork({ ...FILES, 'help.html': 'help' });
+    const sw = bootWorker('b1', entriesFor(FILES), fakeCaches(), network);
     await sw.install();
-    sw.self.fetch = network.fetch;
-    expect(await textOf(sw.fetch(nav('./?new=video')))).toContain('shell v2 (network)');
-
+    expect(await textOf(sw.fetch(nav('help.html', 'iframe')))).toBe('help');
     network.net.offline = true;
-    expect(await textOf(sw.fetch(nav('./?new=video#/projects')))).toContain('shell v1');
-    expect(await textOf(sw.fetch(nav('index.html')))).toContain('shell v1');
-    expect(await textOf(sw.fetch(nav('some/deep/path')))).toContain('shell v1');
-    // A preview iframe gets its own page, never the app shell.
-    expect(await textOf(sw.fetch(nav('preview.html?session=1', 'iframe')))).toContain('preview v1');
-    const missing = await sw.fetch(nav('unknown.html', 'iframe'));
+    const missing = await sw.fetch(nav('help.html', 'iframe'));
     expect(missing?.status).toBe(503);
     expect(await missing?.text()).toMatch(/offline/i);
+  });
 
-    network.net.offline = false;
-    network.net.status = 500;
+  it('install replaces a stale CDN copy of an unhashed file by asking at a fresh address', async () => {
+    const caches = fakeCaches();
+    const network = fakeNetwork(FILES);
+    // The edge still has the previous deploy's page; only a new address reaches the current one.
+    const stale = vi.fn(async (request: Request) => {
+      if (request.url === BASE + 'index.html') return new Response('<!doctype html><title>previous deploy</title>');
+      return network.fetch(request as never);
+    });
+    const sw = bootWorker('b1', entriesFor(FILES), caches, { ...network, fetch: stale as never });
+    await sw.install();
+    expect(stale.mock.calls.map(([r]) => r.url)).toContain(`${BASE}index.html?v=${revisionOf(FILES['index.html'])}`);
     expect(await textOf(sw.fetch(nav('./')))).toContain('shell v1');
   });
 
-  it('a slow network falls back to the cached shell after the timeout', async () => {
-    const network = fakeNetwork(FILES);
-    const sw = bootWorker('b1', entriesFor(FILES), fakeCaches(), network);
+  it('install accepts files a host rewrites, instead of never installing', async () => {
+    const rewritten = { ...FILES, 'index.html': '<!doctype html><title>shell v1</title><!-- injected by host -->' };
+    const sw = bootWorker('b1', entriesFor(FILES), fakeCaches(), fakeNetwork(rewritten));
     await sw.install();
-    vi.useFakeTimers();
-    network.net.hang = true;
-    const pending = sw.fetch(nav('./'));
-    await vi.advanceTimersByTimeAsync(4100);
-    expect(await textOf(pending)).toContain('shell v1');
+    expect(await textOf(sw.fetch(nav('./')))).toContain('injected by host');
+  });
+
+  it('an evicted unhashed file is only put back when the server still has this build’s copy', async () => {
+    const caches = fakeCaches();
+    const network = fakeNetwork(FILES);
+    const sw = bootWorker('b1', entriesFor(FILES), caches, network);
+    await sw.install();
+    const store = caches.stores.get('codevid-precache:/studio/:b1')!;
+    store.delete(BASE + 'runtime/codevid.js');
+    network.net.files['runtime/codevid.js'] = 'runtime v2';
+    expect(await textOf(sw.fetch(req('runtime/codevid.js')))).toBe('runtime v2');
+    await Promise.all(sw.background);
+    expect(store.has(BASE + 'runtime/codevid.js')).toBe(false);
+    network.net.files['runtime/codevid.js'] = 'runtime v1';
+    await textOf(sw.fetch(req('runtime/codevid.js')));
+    await Promise.all(sw.background);
+    expect(store.has(BASE + 'runtime/codevid.js')).toBe(true);
   });
 
   it('SKIP_WAITING activates the waiting worker; GET_VERSION answers with the build id', async () => {

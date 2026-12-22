@@ -72,6 +72,7 @@ async function recordOnce(ctx: PreviewContext, project: PreviewProject, opts: Re
   const record = recordBootOptions(opts, method);
   const boot = createBoot(project, { mode: 'record', muted: !record.includeAudio, volume: 1, autoplay: true, libs: doc.libs, assets, record });
   const iframe = createHiddenFrame(ctx.doc, 'CodeVid video export');
+  const stopRunning = ctx.running(project.id);
 
   return new Promise<RecordResult>((resolve, reject) => {
     let done = false;
@@ -85,6 +86,7 @@ async function recordOnce(ctx: PreviewContext, project: PreviewProject, opts: Re
       offAbort();
       loader.dispose();
       iframe.remove();
+      stopRunning();
       settle();
     };
     const armIdle = () => {

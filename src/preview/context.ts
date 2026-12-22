@@ -11,6 +11,8 @@ export interface PreviewContext {
   timings: PreviewTimings;
   /** Absolute URL of public/preview.html. */
   previewUrl(): string;
+  /** Note that a frame runs this project's code, in case it takes the app down (running-note.ts). Returns "it stopped". */
+  running(projectId: string): () => void;
   build(project: PreviewProject, mode: DocumentMode, extras?: DocumentExtras): Promise<BuiltDocument>;
   /** READY asset blobs (cached per project). */
   readAssets(project: PreviewProject, signal?: AbortSignal): Promise<{ blobs: AssetBlob[]; failed: string[] }>;
