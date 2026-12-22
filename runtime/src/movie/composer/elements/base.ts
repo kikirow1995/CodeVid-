@@ -130,7 +130,7 @@ export abstract class MovieElement {
   private warnCoord(v: unknown, axis: 'x' | 'y'): void {
     const th = this.env.th;
     const shown = typeof v === 'string' ? `"${v}"` : typeof v === 'object' ? 'an object' : String(v);
-    const names = axis === 'x' ? 'left, center, right' : 'top, middle, bottom';
+    const names = axis === 'x' ? 'left, center, right' : 'top, middle, bottom, floor';
     this.env.warn(`coord-${axis}-${shown}`, `CV.movie: ${axis} ${shown} is not a position — use design units (0–${axis === 'x' ? th.W : th.H}), a percentage like "25%" or ${names}.`);
   }
 

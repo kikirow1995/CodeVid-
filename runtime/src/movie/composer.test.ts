@@ -154,7 +154,7 @@ describe('layoutMovie', () => {
 });
 
 describe('positions', () => {
-  const frame = { W: 1920, H: 1080, top: 0, bottom: 1080 };
+  const frame = { W: 1920, H: 1080, top: 0, bottom: 1080, floor: 972 };
   it('reads numbers, pixel strings, percentages and named anchors', () => {
     expect(coordOf(300, 'x', frame)).toBe(300);
     expect(coordOf('300px', 'x', frame)).toBe(300);
@@ -170,7 +170,7 @@ describe('positions', () => {
   });
 
   it('keeps named y anchors inside a letterbox band', () => {
-    const lb = { W: 1920, H: 1080, top: 138, bottom: 942 };
+    const lb = { W: 1920, H: 1080, top: 138, bottom: 942, floor: 1080 * 0.9 };
     const top = coordOf('top', 'y', lb) as number;
     const bottom = coordOf('bottom', 'y', lb) as number;
     expect(top).toBeGreaterThan(138);

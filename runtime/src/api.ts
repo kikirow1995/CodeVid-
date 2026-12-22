@@ -932,9 +932,10 @@ export interface VoiceApi {
    * Speak a line. Uses a generated speech asset when `asset` is given (exports with the video);
    * otherwise the device's speech synthesis (preview only — not captured in exports).
    * Adds captions when CV.captions.enabled. Ducks music automatically (exports keep the ducking
-   * only for asset lines, since device speech is not in the file).
+   * only for asset lines, since device speech is not in the file). Speech assets are evened out to
+   * one loudness; `volume` is relative to it. `until` cuts the line off at that clock time.
    */
-  say(text: string, opts?: { asset?: string; voice?: string; rate?: number; pitch?: number; at?: number; volume?: number; captions?: boolean; speaker?: string }): VoiceLine;
+  say(text: string, opts?: { asset?: string; voice?: string; rate?: number; pitch?: number; at?: number; until?: number; volume?: number; captions?: boolean; speaker?: string }): VoiceLine;
   /** A scripted sequence of lines with automatic timing. */
   script(lines: { text: string; asset?: string; voice?: string; at?: number; speaker?: string; gap?: number }[]): VoiceLine[];
   /** Device voices (names). */
@@ -998,18 +999,21 @@ export type MovieBackground =
   | { sky: 'day' | 'sunset' | 'night' | 'space' | 'storm' | 'dawn' | 'underwater' }
   | { pattern: 'dots' | 'grid' | 'stripes' | 'noise' | 'waves'; colors?: Color[] };
 
+/** Design units, a share of the stage like '25%', or a name: left/center/right, top/middle/bottom, floor (where characters stand). */
+export type MoviePos = number | string;
+
 export type MovieElement = { id?: string; in?: number; out?: number; z?: number; animate?: Anim[]; layer?: LayerName } & (
-  | { type: 'text'; text: string; x?: number; y?: number; style?: KineticTextOptions }
+  | { type: 'text'; text: string; x?: MoviePos; y?: MoviePos; style?: KineticTextOptions }
   | { type: 'title'; text: string; subtitle?: string; layout?: 'center' | 'lower' | 'upper' | 'left'; style?: KineticTextOptions }
   | { type: 'lowerThird'; name: string; role?: string; accent?: Color }
-  | { type: 'image'; asset: string; x?: number; y?: number; w?: number; h?: number; fit?: 'cover' | 'contain' | 'fill'; radius?: number }
-  | { type: 'video'; asset: string; x?: number; y?: number; w?: number; h?: number; fit?: 'cover' | 'contain' | 'fill'; loop?: boolean; volume?: number }
-  | { type: 'shape'; shape: ShapeKind; x?: number; y?: number; options?: ShapeOptions }
-  | { type: 'character'; character: CharacterSpec; x?: number; y?: number; scale?: number; action?: CharacterAction; expression?: Expression; facing?: 1 | -1; walkTo?: { x: number; y?: number; at: number; run?: boolean }[] }
-  | { type: 'particles'; preset: ParticlePreset; x?: number; y?: number; options?: Partial<ParticleOptions> }
-  | { type: 'bars'; data: { label: string; value: number; color?: Color }[]; x?: number; y?: number; w?: number; h?: number; title?: string }
-  | { type: 'counter'; from: number; to: number; x?: number; y?: number; prefix?: string; suffix?: string; decimals?: number; style?: TextStyle }
-  | { type: 'custom'; draw: (ctx: CanvasRenderingContext2D, t: number, sceneTime: number) => void }
+  | { type: 'image'; asset: string; x?: MoviePos; y?: MoviePos; w?: number; h?: number; fit?: 'cover' | 'contain' | 'fill'; radius?: number }
+  | { type: 'video'; asset: string; x?: MoviePos; y?: MoviePos; w?: number; h?: number; fit?: 'cover' | 'contain' | 'fill'; loop?: boolean; volume?: number }
+  | { type: 'shape'; shape: ShapeKind; x?: MoviePos; y?: MoviePos; options?: ShapeOptions }
+  | { type: 'character'; character: CharacterSpec; x?: MoviePos; y?: MoviePos; scale?: number; action?: CharacterAction; expression?: Expression; facing?: 1 | -1 | 'left' | 'right'; walkTo?: { x: MoviePos; y?: MoviePos; /** Default: when the previous leg arrives. */ at?: number; run?: boolean; /** Design units per second. */ speed?: number }[] }
+  | { type: 'particles'; preset: ParticlePreset; x?: MoviePos; y?: MoviePos; options?: Partial<ParticleOptions> }
+  | { type: 'bars'; data: { label: string; value: number; color?: Color }[]; x?: MoviePos; y?: MoviePos; w?: number; h?: number; title?: string }
+  | { type: 'counter'; from: number; to: number; x?: MoviePos; y?: MoviePos; prefix?: string; suffix?: string; decimals?: number; style?: TextStyle }
+  | { type: 'custom'; x?: MoviePos; y?: MoviePos; /** Drawn from the element's x/y (0, 0 by default). */ draw: (ctx: CanvasRenderingContext2D, t: number, sceneTime: number) => void }
 );
 
 export interface MovieVoice {
@@ -1061,6 +1065,10 @@ export interface Movie {
   /** Index of the current scene. */
   readonly sceneIndex: number;
   on(event: 'scene', fn: (index: number, id: string) => void): Off;
+  /** The live object behind an element id: a Character2D for a character, else its text, shape or particle node. */
+  get(id: string): Character2D | Node2D | Emitter | undefined;
+  /** Remove the movie, its sound and its scene effects. */
+  destroy(): void;
 }
 
 // ═══════════════════════════════ Game kit (game module) ═══════════════════════════════

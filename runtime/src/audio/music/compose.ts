@@ -57,7 +57,8 @@ export const INTENSITY_LEAD = 0.3;
 export class Composer {
   private readonly cache = new Map<number, NoteEvent[]>();
   private readonly motifs = new Map<string, MotifNote[]>();
-  private readonly voicings = new Map<number, number[]>();
+  /** Voicings by register and size, then by bar (one per chord of the bar). */
+  private readonly voiced = new Map<string, Map<number, number[][]>>();
 
   constructor(
     readonly plan: Plan,
@@ -76,7 +77,7 @@ export class Composer {
   /** Forget generated bars (intensity history changed, e.g. after a loop restart). */
   reset(): void {
     this.cache.clear();
-    this.voicings.clear();
+    this.voiced.clear();
   }
 
   /** Level (0–1) the arrangement uses for a bar. */
@@ -180,11 +181,38 @@ export class Composer {
     return chordsInBar(this.plan, next)[0].chord;
   }
 
-  private voicing(chord: Chord, center: number, size: number, slot: number): number[] {
-    const prev = this.voicings.get(slot) ?? null;
-    const v = voiceChord(this.plan.key, chord, center, prev, size);
-    this.voicings.set(slot, v);
-    return v;
+  /**
+   * Voicings of a bar's chords: inversions that move as little as possible from chord to chord,
+   * starting afresh in every section. They depend on nothing but the bar, so that an export, which
+   * composes a long piece again from the start, gets the same notes as the preview.
+   */
+  private voicings(info: BarInfo, center: number, size: number): number[][] {
+    const id = `${center}/${size}`;
+    let byBar = this.voiced.get(id);
+    if (!byBar) this.voiced.set(id, (byBar = new Map()));
+    const hit = byBar.get(info.bar);
+    if (hit) return hit;
+    if (byBar.size > 64) byBar.clear();
+    const first = info.bar - info.inSection;
+    let bar = info.bar;
+    while (bar > first && !byBar.has(bar - 1)) bar--;
+    let prev = bar > first ? byBar.get(bar - 1)?.at(-1) ?? null : null;
+    let out: number[][] = [];
+    for (; bar <= info.bar; bar++) {
+      const at = barInfo(this.plan, bar);
+      if (!at) continue;
+      out = chordsInBar(this.plan, at).map((c) => (prev = voiceChord(this.plan.key, c.chord, center, prev, size)));
+      byBar.set(bar, out);
+    }
+    return out;
+  }
+
+  /** Voicing of the chord that sounds at a 16th step of a bar. */
+  private voicing(info: BarInfo, chords: ChordSlot[], step: number, center: number, size: number): number[] {
+    const all = this.voicings(info, center, size);
+    let i = chords.length - 1;
+    while (i > 0 && step / 4 < chords[i].beat) i--;
+    return all[i];
   }
 
   // ───────────────────────────── drums ─────────────────────────────
@@ -497,23 +525,23 @@ export class Composer {
 
     switch (spec.chords) {
       case 'pad':
-        for (const c of chords) chordNotes(c.beat * 4, c.beats * 4 + 0.6, this.voicing(c.chord, center, 4, 1), vel * 0.9);
+        for (const c of chords) chordNotes(c.beat * 4, c.beats * 4 + 0.6, this.voicing(info, chords, c.beat * 4, center, 4), vel * 0.9);
         if (this.plan.req.genre === 'electronic' && level >= 0.82 && sec !== 'breakdown') {
           const pat = info.inSection % 2 ? 'x..x..x...x..x..' : 'x..x..x.x..x..x.';
-          for (let i = 0; i < 16; i++) if (pat[i] === 'x') chordNotes(i, 1.2, this.voicing(this.chordAt(chords, i), center + 5, 3, 7), 0.55, 'pluck');
+          for (let i = 0; i < 16; i++) if (pat[i] === 'x') chordNotes(i, 1.2, this.voicing(info, chords, i, center + 5, 3), 0.55, 'pluck');
         }
         break;
       case 'strings':
-        for (const c of chords) chordNotes(c.beat * 4, c.beats * 4 + 0.6, this.voicing(c.chord, center, level >= 0.5 ? 4 : 3, 1), vel * 0.85);
+        for (const c of chords) chordNotes(c.beat * 4, c.beats * 4 + 0.6, this.voicing(info, chords, c.beat * 4, center, level >= 0.5 ? 4 : 3), vel * 0.85);
         break;
       case 'stabs': {
         if (level < 0.4) {
-          for (const c of chords) chordNotes(c.beat * 4, c.beats * 4, this.voicing(c.chord, center, 4, 1), vel * 0.55, 'pad');
+          for (const c of chords) chordNotes(c.beat * 4, c.beats * 4, this.voicing(info, chords, c.beat * 4, center, 4), vel * 0.55, 'pad');
           break;
         }
         const pats = ['..x..x....x..x..', '..x...x...x...x.', 'x..x..x...x.x...'];
         const pat = pats[info.section.occurrence % pats.length];
-        for (let i = 0; i < 16; i++) if (pat[i] === 'x') chordNotes(i, 1.3, this.voicing(this.chordAt(chords, i), center, 4, 1), 0.72 + 0.2 * level);
+        for (let i = 0; i < 16; i++) if (pat[i] === 'x') chordNotes(i, 1.3, this.voicing(info, chords, i, center, 4), 0.72 + 0.2 * level);
         break;
       }
       case 'comp': {
@@ -522,8 +550,7 @@ export class Composer {
           const rhythms = [[0, 6], [4, 10], [2, 8, 14], [0, 10], [6, 12]];
           const hits = rhythms[r.int(0, rhythms.length - 1)];
           for (const i of hits) {
-            const c = this.chordAt(chords, i);
-            const v = this.voicing(c, center, 4, 1).filter((_, k, a) => !(k === 0 && a.length > 3));
+            const v = this.voicing(info, chords, i, center, 4).filter((_, k, a) => !(k === 0 && a.length > 3));
             chordNotes(i, 1.8, v, 0.45 + 0.25 * level);
           }
         } else if (genre === 'funk') {
@@ -531,11 +558,11 @@ export class Composer {
           const pat = pats[(info.inSection + info.section.occurrence) % pats.length];
           for (let i = 0; i < 16; i++) {
             if (pat[i] !== 'x') continue;
-            chordNotes(i, 0.7, this.voicing(this.chordAt(chords, i), center, 3, 1), (i % 4 === 0 ? 0.72 : 0.55) + 0.2 * level);
+            chordNotes(i, 0.7, this.voicing(info, chords, i, center, 3), (i % 4 === 0 ? 0.72 : 0.55) + 0.2 * level);
           }
         } else {
           for (const c of chords) {
-            const v = this.voicing(c.chord, center, 5, 1);
+            const v = this.voicing(info, chords, c.beat * 4, center, 5);
             chordNotes(c.beat * 4, c.beats * 4 - 0.5, v, vel * 0.9, inst, 0.12);
             if (level >= 0.5 && c.beats >= 4 && r.chance(0.6)) chordNotes(c.beat * 4 + (r.chance(0.5) ? 10 : 14), 1.6, v.slice(1), vel * 0.55);
           }
@@ -546,7 +573,7 @@ export class Composer {
         const fast = level >= 0.55;
         const step = fast ? 1 : 2;
         for (let i = 0; i < 16; i += step) {
-          const v = this.voicing(this.chordAt(chords, i), center, 3, 1);
+          const v = this.voicing(info, chords, i, center, 3);
           const idx = (i / step) % (v.length + 1);
           const m = idx < v.length ? v[idx] : v[0] + 12;
           this.push(out, info, i, step * 0.9, inst, m, 0.5 + 0.2 * level, 0, null);
@@ -579,12 +606,12 @@ export class Composer {
           const fifth = (pcs[2] ?? root + 7);
           if (level < 0.35) {
             this.push(out, info, c.beat * 4, c.beats * 4, 'piano', root, 0.6, -0.15, r);
-            chordNotes(c.beat * 4 + 0.15, c.beats * 4 - 0.2, this.voicing(c.chord, center + 4, 3, 1), 0.42, 'piano');
+            chordNotes(c.beat * 4 + 0.15, c.beats * 4 - 0.2, this.voicing(info, chords, c.beat * 4, center + 4, 3), 0.42, 'piano');
           } else {
             const fig = [root, fifth, root + 12, third, root + 12, fifth, root + 12, third];
             const n = c.beats * 2;
             for (let k = 0; k < n; k++) this.push(out, info, c.beat * 4 + k * 2, k === 0 ? c.beats * 4 : 3, 'piano', fig[k % fig.length], (k === 0 ? 0.62 : 0.44) + 0.15 * level, -0.15, r);
-            if (level >= 0.7) chordNotes(c.beat * 4, c.beats * 4 - 0.5, this.voicing(c.chord, center + 5, 3, 1), 0.46, 'piano');
+            if (level >= 0.7) chordNotes(c.beat * 4, c.beats * 4 - 0.5, this.voicing(info, chords, c.beat * 4, center + 5, 3), 0.46, 'piano');
           }
         }
         break;
@@ -601,7 +628,7 @@ export class Composer {
         break;
       }
       case 'organ':
-        for (const c of chords) chordNotes(c.beat * 4, c.beats * 4, this.voicing(c.chord, center, 4, 1), vel * 0.8, 'organ');
+        for (const c of chords) chordNotes(c.beat * 4, c.beats * 4, this.voicing(info, chords, c.beat * 4, center, 4), vel * 0.8, 'organ');
         break;
     }
 
@@ -611,7 +638,7 @@ export class Composer {
       const threshold = layer === 'pad' ? 0.3 : layer === 'strings' && this.plan.req.genre === 'ambient' ? 0.35 : 0.58;
       if (level >= threshold && !(sec === 'intro' && layer !== 'pad' && layer !== 'strings')) {
         const lc = layer === 'brass' ? center - 2 : center + (layer === 'strings' ? 5 : 0);
-        for (const c of chords) chordNotes(c.beat * 4, c.beats * 4 + 0.6, this.voicing(c.chord, lc, layer === 'brass' ? 3 : 4, 2), (0.3 + 0.3 * level) * (layer === 'brass' ? 1 : 0.8), layer);
+        for (const c of chords) chordNotes(c.beat * 4, c.beats * 4 + 0.6, this.voicing(info, chords, c.beat * 4, lc, layer === 'brass' ? 3 : 4), (0.3 + 0.3 * level) * (layer === 'brass' ? 1 : 0.8), layer);
       }
     }
   }
@@ -639,8 +666,7 @@ export class Composer {
     let k = 0;
     for (let i = 0; i < 16; i += step, k++) {
       if (inst === 'bellArp' && r.chance(0.3)) continue;
-      const c = this.chordAt(chords, i);
-      const v = this.voicing(c, center, 4, 3);
+      const v = this.voicing(info, chords, i, center, 4);
       const idx = shape[k % shape.length] % v.length;
       const m = v[idx] + (inst === 'stringOstinato' ? 0 : 0);
       const accent = i % 4 === 0 ? 1 : 0.8;
@@ -747,7 +773,9 @@ export class Composer {
     const prevLevel = this.levelOf(info.bar - 1);
     const add = (inst: string, midi: number, vel: number, pan = 0, dur = ring) => out.push({ t, dur, inst, midi, vel, pan });
     const sustainInst = spec.chords === 'power' ? 'guitar' : spec.chords === 'chipArp' ? 'chipPulse2' : spec.chords === 'stabs' ? 'pad' : spec.chords === 'braams' ? 'strings' : spec.chordInst;
-    const voices = voiceChord(key, chord, spec.chordCenter, this.voicings.get(1) ?? null, spec.chords === 'power' ? 3 : 4);
+    const before = barInfo(plan, info.bar - 1);
+    const lead = before ? this.voicings(before, spec.chordCenter, 4).at(-1) ?? null : null;
+    const voices = voiceChord(key, chord, spec.chordCenter, lead, spec.chords === 'power' ? 3 : 4);
     for (const m of voices) add(sustainInst, m, 0.55 + 0.2 * prevLevel);
     if (spec.layer) for (const m of voiceChord(key, chord, spec.chordCenter + 5, null, 4)) add(spec.layer, m, 0.4);
     if (spec.bass !== 'none') add(spec.bassInst, rootIn(key, chord, spec.bassInst === 'subBass' ? 33 : 31) + (spec.bass === 'chip' ? 12 : 0), 0.75);

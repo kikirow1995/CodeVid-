@@ -3,6 +3,8 @@
  * damping), 'fly' (drag to look, WASD/QE or pinch/two-finger drag to move) and 'firstPerson'
  * (walks on the terrain; on touch the left half of the screen is a move stick, the right
  * half looks around). Grabbing the controls stops scripted camera moves.
+ *
+ * They listen on the canvas on top of the stage, which changes when effects are switched on or off.
  */
 import { Euler, MathUtils, Vector3, type PerspectiveCamera } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -22,27 +24,39 @@ export interface ControlsHost {
   readonly terrainInfo: GroundInfo | null;
 }
 
-export function createControls(host: ControlsHost, stage: StageInternal, mode: ControlsMode): Controls {
-  const el = stage.display;
-  if (mode === 'orbit') return orbitControls(host, el);
-  return freeControls(host, el, mode === 'firstPerson');
+/** Controls that can move to another element. */
+interface Bound extends Controls {
+  listen(el: HTMLElement): void;
 }
 
-function orbitControls(host: ControlsHost, el: HTMLElement): Controls {
-  const c = new OrbitControls(host.camera, el);
-  c.target = host.cameraMove.target;
-  c.enableDamping = true;
-  c.dampingFactor = 0.08;
-  c.screenSpacePanning = true;
-  c.maxPolarAngle = Math.PI * 0.495;
-  const onStart = (): void => host.cameraMove.stopAll();
-  c.addEventListener('start', onStart);
+export function createControls(host: ControlsHost, stage: StageInternal, mode: ControlsMode): Controls {
+  const controls = mode === 'orbit' ? orbitControls(host) : freeControls(host, mode === 'firstPerson');
+  let el = stage.display;
+  controls.listen(el);
   return {
-    update: () => c.update(),
-    dispose: () => {
-      c.removeEventListener('start', onStart);
-      c.dispose();
+    update(dt) {
+      if (stage.display !== el) controls.listen((el = stage.display));
+      controls.update(dt);
     },
+    dispose: () => controls.dispose(),
+  };
+}
+
+function orbitControls(host: ControlsHost): Bound {
+  let c: OrbitControls | null = null;
+  return {
+    listen(el) {
+      c?.dispose();
+      c = new OrbitControls(host.camera, el);
+      c.target = host.cameraMove.target;
+      c.enableDamping = true;
+      c.dampingFactor = 0.08;
+      c.screenSpacePanning = true;
+      c.maxPolarAngle = Math.PI * 0.495;
+      c.addEventListener('start', () => host.cameraMove.stopAll());
+    },
+    update: () => void c?.update(),
+    dispose: () => c?.dispose(),
   };
 }
 
@@ -52,7 +66,7 @@ const KEYS: Record<string, [number, number, number]> = {
   KeyE: [0, 1, 0], Space: [0, 1, 0], KeyQ: [0, -1, 0], KeyC: [0, -1, 0],
 };
 
-function freeControls(host: ControlsHost, el: HTMLElement, walk: boolean): Controls {
+function freeControls(host: ControlsHost, walk: boolean): Bound {
   const cam = host.camera;
   const euler = new Euler(0, 0, 0, 'YXZ').setFromQuaternion(cam.quaternion);
   let yaw = euler.y;
@@ -72,8 +86,6 @@ function freeControls(host: ControlsHost, el: HTMLElement, walk: boolean): Contr
   let pinch = 0;
   let pan = { x: 0, y: 0 };
   let stick = { x: 0, y: 0 };
-  const prevTouchAction = el.style.touchAction;
-  el.style.touchAction = 'none';
 
   const grab = (): void => {
     if (!engaged) {
@@ -92,6 +104,7 @@ function freeControls(host: ControlsHost, el: HTMLElement, walk: boolean): Contr
   };
 
   const onDown = (e: PointerEvent): void => {
+    const el = e.currentTarget as HTMLElement;
     grab();
     el.setPointerCapture?.(e.pointerId);
     const r = el.getBoundingClientRect();
@@ -152,16 +165,34 @@ function freeControls(host: ControlsHost, el: HTMLElement, walk: boolean): Contr
   };
   const onBlur = (): void => held.clear();
 
-  el.addEventListener('pointerdown', onDown);
-  el.addEventListener('pointermove', onMove);
-  el.addEventListener('pointerup', onUp);
-  el.addEventListener('pointercancel', onUp);
-  el.addEventListener('wheel', onWheel, { passive: false });
   window.addEventListener('keydown', onKey);
   window.addEventListener('keyup', onKey);
   window.addEventListener('blur', onBlur);
 
+  let unlisten = (): void => undefined;
+  const listen = (el: HTMLElement): void => {
+    unlisten();
+    pointers.clear();
+    stick = { x: 0, y: 0 };
+    const touchAction = el.style.touchAction;
+    el.style.touchAction = 'none';
+    el.addEventListener('pointerdown', onDown);
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', onUp);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    unlisten = () => {
+      el.style.touchAction = touchAction;
+      el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('pointercancel', onUp);
+      el.removeEventListener('wheel', onWheel);
+    };
+  };
+
   return {
+    listen,
     update(dt: number): void {
       if (engaged && host.cameraMove.busy) engaged = false;
       if (!engaged) {
@@ -206,15 +237,10 @@ function freeControls(host: ControlsHost, el: HTMLElement, walk: boolean): Contr
       } else if (walk) cam.position.y = 1.7;
     },
     dispose(): void {
-      el.removeEventListener('pointerdown', onDown);
-      el.removeEventListener('pointermove', onMove);
-      el.removeEventListener('pointerup', onUp);
-      el.removeEventListener('pointercancel', onUp);
-      el.removeEventListener('wheel', onWheel);
+      unlisten();
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKey);
       window.removeEventListener('blur', onBlur);
-      el.style.touchAction = prevTouchAction;
     },
   };
 }

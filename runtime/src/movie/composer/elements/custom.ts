@@ -1,6 +1,6 @@
 /**
- * Custom element: the project's own draw(ctx, t, sceneTime) inside the element's transform and
- * the scene camera. A throwing draw is reported once and then skipped for the rest of the run.
+ * Custom element: the project's own draw(ctx, t, sceneTime) inside the element's transform (its
+ * origin is the element's x/y, the top left corner of the stage by default) and the scene camera. A throwing draw is reported once and then skipped for the rest of the run.
  */
 import type { NElement } from '../spec';
 import { MovieElement, type ElEnv } from './base';
@@ -20,6 +20,8 @@ export class CustomElement extends MovieElement {
       this.failed = true;
     }
     if (raw.in !== undefined && n.in > 0) this.entrance = 'fade';
+    this.prop('x', this.coord(raw.x, 'x', 0));
+    this.prop('y', this.coord(raw.y, 'y', 0));
     this.checkAnims();
   }
 

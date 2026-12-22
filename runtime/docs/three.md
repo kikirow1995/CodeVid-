@@ -47,7 +47,7 @@ Change scene state in `onFrame`/`CV.onUpdate`, not in `CV.onDraw` (draw is skipp
 | `style` | — | A `CV.style` id or `'auto'` (current style): uses its `render3d` hints (toon, outline, pixelate, bloom, flat). |
 | `controls` | `'none'` | `'orbit' \| 'fly' \| 'firstPerson'` — interactive mode only (ignored in headless/record). |
 | `order` | `-1000` | Stage composite order (`ORDER.composite`). |
-| `resolution` | `1` | Render scale 0.25–1 of the stage buffer (interactive also adapts down to 0.55 when fps < 42). |
+| `resolution` | `1` | Render scale 0.25–1 of the stage buffer (the live preview goes down to 0.55 by itself where drawing the 3D makes it slow; exports never do). |
 
 ## World members
 
@@ -82,7 +82,8 @@ Change scene state in `onFrame`/`CV.onUpdate`, not in `CV.onDraw` (draw is skipp
 
 Terrain object: `mesh`, `size`, `heightAt(x, z)` (bilinear, exact on the mesh), `slopeAt(x, z)`
 (0 flat … 1 vertical), `waterLevel` (or `null`), `biome`, `minHeight`, `maxHeight`.
-Characters, trees, grass, rocks, particles and the camera (never below ground + 1.2) follow it.
+Characters, trees, grass, rocks and particles follow it. The camera stays at least 1.2 above it: in every
+`cameraMove`, and where the terrain appears around it; a `camera.position` you set yourself later is kept.
 
 ## Lights, sky and environment
 
@@ -212,8 +213,9 @@ w.cameraMove.flyThrough([[96, 34, 88], [16, 16, 30], [-52, 20, -26]], { duration
 // 3 · Two characters meet and talk (see examples/three-characters.js)
 const a = w.character({ name: 'Ana', position: [-5, 0, 0] });
 const b = w.character({ name: 'Bo', style: 'toon', position: [5, 0, 0] });
-await Promise.all([a.moveTo([-0.8, 0, 0]), b.moveTo([0.8, 0, 0])]);   // inside CV.start(async () => …)
-a.lookAt(b); b.lookAt(a); a.play('wave', { duration: 1.5 }); CV.after(1.5, () => b.play('talk', { duration: 2 }));
+Promise.all([a.moveTo([-0.8, 0, 0]), b.moveTo([0.8, 0, 0])]).then(() => {
+  a.lookAt(b); b.lookAt(a); a.play('wave', { duration: 1.5 }); CV.after(1.5, () => b.play('talk', { duration: 2 }));
+});
 ```
 
 ```js
@@ -260,8 +262,10 @@ const retro = CV.three.world({ post: ['pixelate'] });
 - Bloom on bright daylight scenes only catches highlights by design; lower `bloom.threshold` to glow more.
 - One world per piece (each world is a WebGL context; browsers cap contexts, phones at ~8).
 - Losing the WebGL context (phones in background) pauses 3D and resumes when restored.
-- Phone budget: ≤ 1 world, ≤ ~150k triangles, ≤ ~50 draw calls (kit features are instanced/merged:
-  trees, rocks, grass, clouds, city ≈ 25 calls), avoid `ssao` and `dof` together; `resolution: 0.75`
-  helps fill-rate bound scenes.
+- Never `await` something that takes clock time (`moveTo`, `dolly`, `flyThrough`, `crane`) inside `CV.start`:
+  the clock only starts once `CV.start` is done. Use `.then(…)` at the top level.
+- Phone budget: 1 world, ≤ ~150k triangles, ≤ ~150 draw calls. Trees, rocks, grass, clouds and a city are
+  instanced or merged (≈ 25 calls together); each character is ≈ 40 calls (30 without shadows), so keep to
+  three. Avoid `ssao` and `dof` together; `resolution: 0.75` helps scenes that fill the screen with glass.
 - Bundle: codevid-3d.js ≈ 1.08 MB minified (≈ 297 KB gzip): three.js core 732 KB, addons 160 KB,
   kit 150 KB, font 40 KB (≈ 241 KB brotli). It loads only when a project uses 3D.

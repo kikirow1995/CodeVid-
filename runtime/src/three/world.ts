@@ -113,7 +113,8 @@ export class World implements World3D, WorldCtx {
   private readonly baseExposure: number;
   private backgroundMode: 'dome' | 'color' | 'transparent' = 'dome';
   private readonly raycaster = new Raycaster();
-  private perf = { checkAt: 0, low: 0, high: 0 };
+  /** `cost`: real time one frame of 3D takes (ms), measured once a second while it matters. */
+  private perf = { checkAt: 0, low: 0, high: 0, measure: false, cost: 0 };
 
   constructor(
     readonly k: Kernel,
@@ -400,8 +401,16 @@ export class World implements World3D, WorldCtx {
       }
       r.toneMappingExposure = this.baseExposure * this.atmo.live.exposure;
       this.cameraMove.applyShake(t);
+      const began = this.k.real.now();
       if (this.post) this.post.render(dt, this.bloomThreshold());
       else r.render(this.scene, this.camera);
+      if (this.perf.measure) {
+        this.perf.measure = false;
+        // Reading a pixel waits until the GPU is done.
+        const gl = r.getContext();
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        this.perf.cost = this.k.real.now() - began;
+      }
     } catch (err) {
       this.renderFailed = true;
       this.warn('render', `3D rendering stopped: ${err instanceof Error ? err.message : String(err)}`);
@@ -447,28 +456,32 @@ export class World implements World3D, WorldCtx {
     this.ensureSize();
   }
 
-  /** Interactive only: trade resolution for frame rate on slow devices (exports unaffected). */
+  /**
+   * Interactive only: trade resolution for frame rate where drawing the 3D is what makes a device
+   * slow. A low frame rate alone says little: phones cap it at 30 to save power.
+   */
   private adaptResolution(): void {
     if (!this.interactive) return;
+    const p = this.perf;
     const now = this.k.real.now();
-    if (now < this.perf.checkAt) return;
-    this.perf.checkAt = now + 1000;
+    if (now < p.checkAt) return;
+    p.checkAt = now + 1000;
     const fps = this.k.driver?.fps ?? 60;
     if (!(fps > 0)) return;
-    if (fps < 42) {
-      this.perf.low++;
-      this.perf.high = 0;
-    } else if (fps > 57) {
-      this.perf.high++;
-      this.perf.low = 0;
-    } else this.perf.low = this.perf.high = 0;
-    if (this.perf.low >= 2 && this.renderScale > 0.55) {
+    const slow = fps < 42;
+    // Share of the time between two frames, from the frame measured a second ago.
+    const busy = (p.cost * fps) / 1000;
+    p.measure = slow || this.renderScale < 1;
+    p.low = slow && busy > 0.5 ? p.low + 1 : 0;
+    p.high = p.measure && busy > 0 && busy < 0.35 ? p.high + 1 : 0;
+    if (p.low >= 2 && this.renderScale > 0.55) {
       this.renderScale = Math.max(0.55, this.renderScale - 0.15);
-      this.perf.low = 0;
-    } else if (this.perf.high >= 5 && this.renderScale < 1) {
+      p.low = 0;
+    } else if (p.high >= 5 && this.renderScale < 1) {
       this.renderScale = Math.min(1, this.renderScale + 0.1);
-      this.perf.high = 0;
+      p.high = 0;
     }
+    if (!p.measure) p.cost = 0;
   }
 
   private onContextLost = (e: Event): void => {
@@ -613,6 +626,7 @@ export class World implements World3D, WorldCtx {
 
   terrain(opts?: Parameters<World3D['terrain']>[0]): Terrain {
     const t = createTerrain(this, opts ?? {});
+    this.cameraMove.standOnGround();
     this.atmo.autoFog = true;
     this.atmo.fogScale = Math.min(1.6, Math.max(0.5, 200 / t.size));
     return t;

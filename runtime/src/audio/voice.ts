@@ -9,6 +9,7 @@
  */
 import type { VoiceApi, VoiceLine } from '../api';
 import { analyzeBuffer, frameAt } from './analysis/buffer';
+import { voiceTrim } from './analysis/loudness';
 import { estimateSpeechDuration, speechEnvelope } from './analysis/speech';
 import type { AudioEngine, FrameClient } from './engine';
 import { effectiveEnd, sourcePos, type BufferRec, type Rec, type SpeechRec } from './records';
@@ -18,6 +19,10 @@ type SayOpts = Parameters<VoiceApi['say']>[1];
 
 const DEFAULT_GAP = 0.25;
 const QUEUE_GAP = 0.2;
+/** Fade of a line that is cut off (s). */
+const CUT_FADE = 0.12;
+/** Music gain under a line (−12 dB): speech stays clear on a phone's speaker. */
+const MUSIC_UNDER_VOICE = 0.25;
 
 class Line implements VoiceLine {
   readonly done: Promise<void>;
@@ -33,7 +38,7 @@ class Line implements VoiceLine {
 
   constructor(
     readonly text: string,
-    readonly opts: { asset?: string; voice: string; rate: number; pitch: number; volume: number; captions: boolean; speaker?: string },
+    readonly opts: { asset?: string; voice: string; rate: number; pitch: number; volume: number; captions: boolean; speaker?: string; until: number },
     /** Explicit start (clock seconds) or NaN to follow `prev`. */
     readonly at: number,
     readonly prev: Line | null,
@@ -51,8 +56,8 @@ class Line implements VoiceLine {
   }
 
   get duration(): number {
-    if (this.buffer) return this.buffer.duration;
-    return estimateSpeechDuration(this.text, this.opts.asset ? 1 : this.opts.rate);
+    const whole = this.buffer ? this.buffer.duration : estimateSpeechDuration(this.text, this.opts.asset ? 1 : this.opts.rate);
+    return Math.max(0, Math.min(whole, this.opts.until - this.start));
   }
 
   /** Duration is final (asset decoded or failed, or device speech). */
@@ -127,7 +132,7 @@ export function createVoiceApi(engine: AudioEngine): VoiceApi {
       if (l.buffer) {
         const rec: BufferRec = {
           ...base, kind: 'buffer', source: l.opts.asset ?? '', buffer: l.buffer, failed: false, offset: 0, length: Infinity,
-          loop: false, rate: 1, ratePts: [], pan: 0, fadeOut: 0, speaker: l.opts.speaker,
+          loop: false, rate: 1, ratePts: [], pan: 0, fadeOut: 0, trim: voiceTrim(l.buffer), speaker: l.opts.speaker,
         };
         l.rec = core.add(rec);
       } else {
@@ -136,7 +141,8 @@ export function createVoiceApi(engine: AudioEngine): VoiceApi {
         };
         l.rec = core.add(rec);
       }
-      if (l.opts.captions) {
+      if (l.opts.until < Infinity) core.scheduleStop(l.rec, l.opts.until, CUT_FADE);
+      if (l.opts.captions && dur > 0) {
         const cap = k.services.captions ?? (k.cv as { captions?: { add(text: string, s: number, e: number): void } }).captions;
         try {
           cap?.add(l.text, start, start + dur);
@@ -146,7 +152,7 @@ export function createVoiceApi(engine: AudioEngine): VoiceApi {
       }
       // Device speech is not in exports: its ducks are marked so the export mix skips them.
       const speech = !l.buffer;
-      core.addDuck({ bus: 'music', start: start - 0.15, end: start + dur, amount: 0.42, attack: 0.2, release: 0.7, setup, speech });
+      core.addDuck({ bus: 'music', start: start - 0.15, end: start + dur, amount: MUSIC_UNDER_VOICE, attack: 0.2, release: 0.7, setup, speech });
       core.addDuck({ bus: 'ambience', start: start - 0.15, end: start + dur, amount: 0.7, attack: 0.2, release: 0.7, setup, speech });
     }
   };
@@ -174,6 +180,7 @@ export function createVoiceApi(engine: AudioEngine): VoiceApi {
         volume: clamp(num(o.volume, 1), 0, 4),
         captions: o.captions !== false,
         speaker: typeof o.speaker === 'string' ? o.speaker : undefined,
+        until: num(o.until, Infinity),
       },
       Number.isFinite(at) ? at : prev ? NaN : now,
       prev,
@@ -303,6 +310,7 @@ export function createVoiceApi(engine: AudioEngine): VoiceApi {
         const r = l.rec;
         if (!r) continue;
         if (t >= effectiveEnd(r)) {
+          if (speakingLine === l && t >= r.stopT) cancelSpeech();
           l.finish();
           continue;
         }

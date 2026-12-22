@@ -17,7 +17,7 @@ export const MIN_SCENE = 3;
 /** Element timings never stretch a scene past this (an `out: 999` means "stay", not "wait 16 minutes"). */
 export const MAX_AUTO_SCENE = 60;
 
-const DEFAULT_FRAME: Frame = { W: 1920, H: 1080, top: 0, bottom: 1080 };
+const DEFAULT_FRAME: Frame = { W: 1920, H: 1080, top: 0, bottom: 1080, floor: 972 };
 
 /** Place the scene's voice lines; returns the end of the last line (0 when silent). */
 export function layoutVoice(scene: NScene, durationOf: (line: NVoice) => number): number {
@@ -47,7 +47,7 @@ export function walkEnd(el: NElement, frame: Frame = DEFAULT_FRAME): number {
   const sc = toNum(raw.scale);
   const height = (h !== undefined && h >= 40 ? h : 360) * (sc !== undefined && sc > 0 ? sc : 1);
   let x = coordOf(raw.x, 'x', frame) ?? frame.W / 2;
-  let y = coordOf(raw.y, 'y', frame) ?? frame.H * 0.9;
+  let y = coordOf(raw.y, 'y', frame) ?? frame.floor;
   let t = 0;
   let end = 0;
   for (const w of Array.isArray(walk) ? walk : [walk]) {

@@ -76,6 +76,8 @@ export interface BufferRec extends RecBase {
   ratePts: TimePoint[];
   pan: number;
   fadeOut: number;
+  /** Gain that evens out the source's own loudness (spoken lines; 1 = as it is). */
+  trim: number;
   /** Voice lines: speaker for level(speaker). */
   speaker?: string;
 }
@@ -221,6 +223,11 @@ function corners(r: Rec, which: 'fade' | 'volume'): number[] {
   }
   if (r.stopT !== Infinity) out.push(r.stopT, r.stopT + r.stopFade);
   return out;
+}
+
+/** Clock time from which a fade or volume timeline no longer changes (its last corner). */
+export function settledAt(r: Rec, which: 'fade' | 'volume'): number {
+  return Math.max(r.start, ...corners(r, which));
 }
 
 /**

@@ -4,17 +4,20 @@
  * base state  ← lights(preset) / sky({preset}) / world options
  * live state  ← base, or dayNight(t) when a cycle runs, then weather modifiers
  * The live state is a pure function of clock time, so every frame is deterministic; the
- * environment map is re-rendered from the state at quantised times (every 0.5 s) only.
+ * environment map is re-rendered from the state at quantised times only.
  */
 import {
   BackSide,
   BoxGeometry,
   Color,
+  CubeCamera,
   DirectionalLight,
   DoubleSide,
   FogExp2,
   Fog,
+  HalfFloatType,
   HemisphereLight,
+  LinearMipmapLinearFilter,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -26,7 +29,7 @@ import {
   Sphere,
   Texture,
   Vector3,
-  WebGLRenderTarget,
+  WebGLCubeRenderTarget,
   type WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -194,7 +197,9 @@ interface Keyframe {
   state: AtmoState;
 }
 
+/** Environment maps of a sky that changes: how often at most (s), and how many for one day. */
 const ENV_STEP = 0.5;
+const ENV_PER_DAY = 40;
 
 export class Atmosphere {
   readonly root = new Object3D();
@@ -225,8 +230,11 @@ export class Atmosphere {
   private readonly envState = new AtmoState();
   private envMode: 'room' | 'sky' | 'neon' | 'studio' | null = null;
   private envKey = '';
-  private envTarget: WebGLRenderTarget | null = null;
+  /** Time slot the sky's map was made for; NaN = make it anew. */
+  private envSlot = NaN;
+  private envTarget: WebGLCubeRenderTarget | null = null;
   private pmrem: PMREMGenerator | null = null;
+  private skyCube: { target: WebGLCubeRenderTarget; camera: CubeCamera } | null = null;
   private keyframes: Keyframe[] | null = null;
   private readonly tmpA = new AtmoState();
 
@@ -268,6 +276,7 @@ export class Atmosphere {
     this.setPoints(look);
     this.autoFog = this.autoFog || look.outdoor;
     this.keyframes = null;
+    this.envSlot = NaN;
   }
 
   setSky(preset: SkyPreset, opts: { sunElevation?: number; sunAzimuth?: number; stars?: boolean; clouds?: boolean }): void {
@@ -286,6 +295,7 @@ export class Atmosphere {
     if (opts.clouds !== undefined) this.base.clouds = opts.clouds ? Math.max(this.base.clouds, 0.4) : 0;
     this.alignSunToSky();
     this.autoFog = true;
+    this.envSlot = NaN;
   }
 
   /** The shadow-casting light follows the visible sun (or the moon when the sun is down). */
@@ -317,6 +327,7 @@ export class Atmosphere {
   startDayNight(cycle: number, start: number, t0: number): void {
     this.dayNight = { cycle, start, t0 };
     this.autoFog = true;
+    this.envSlot = NaN;
     if (!this.keyframes) this.keyframes = buildKeyframes();
   }
 
@@ -428,8 +439,11 @@ export class Atmosphere {
     const mode: 'room' | 'sky' | 'neon' | 'studio' = this.sky || this.dayNight ? 'sky' : look.env;
     let key: string = mode;
     if (mode === 'sky') {
-      const tq = this.dayNight ? Math.floor(t / ENV_STEP) * ENV_STEP : 0;
-      const s = this.evaluate(tq, this.envState, false);
+      const step = this.dayNight ? clamp(this.dayNight.cycle / ENV_PER_DAY, ENV_STEP, 4) : ENV_STEP;
+      const slot = Math.floor(t / step);
+      if (slot === this.envSlot && this.envMode === 'sky') return;
+      this.envSlot = slot;
+      const s = this.evaluate(slot * step, this.envState, false);
       key = 'sky:' + envSignature(s);
       if (key === this.envKey) return;
       writeSkyUniforms(this.envUniforms, s);
@@ -438,26 +452,28 @@ export class Atmosphere {
     this.envMode = mode;
     try {
       this.pmrem ??= new PMREMGenerator(renderer);
-      let source: Scene;
-      let sigma = 0;
-      if (mode === 'room') {
-        source = new RoomEnvironment();
-        sigma = 0.04;
-      } else if (mode === 'neon') {
-        source = neonEnvironment();
-        sigma = 0.04;
-      } else if (mode === 'studio') {
-        source = studioEnvironment();
-        sigma = 0.02;
-      } else source = this.envScene;
-      const next = this.pmrem.fromScene(source, sigma, 0.1, 200);
-      if (source !== this.envScene) disposeScene(source);
-      this.envTarget?.dispose();
-      this.envTarget = next;
-      this.scene.environment = next.texture as Texture;
+      if (mode === 'sky') this.envTarget = this.skyEnvironment(renderer, this.pmrem);
+      else {
+        const source = mode === 'room' ? new RoomEnvironment() : mode === 'neon' ? neonEnvironment() : studioEnvironment();
+        const next = this.pmrem.fromScene(source, mode === 'studio' ? 0.02 : 0.04, 0.1, 200);
+        disposeScene(source);
+        this.envTarget?.dispose();
+        this.envTarget = next;
+      }
+      this.scene.environment = this.envTarget.texture as Texture;
     } catch {
       this.scene.environment = null;
     }
+  }
+
+  /** The sky changes while a piece runs, so its maps are drawn over and over into the same textures. */
+  private skyEnvironment(renderer: WebGLRenderer, pmrem: PMREMGenerator): WebGLCubeRenderTarget {
+    if (!this.skyCube) {
+      const target = new WebGLCubeRenderTarget(256, { type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, depthBuffer: false });
+      this.skyCube = { target, camera: new CubeCamera(0.1, 200, target) };
+    }
+    this.skyCube.camera.update(renderer, this.envScene);
+    return pmrem.fromCubemap(this.skyCube.target.texture, this.envTarget);
   }
 
   /** Fit the sun's orthographic shadow camera around the visible casters near `focus`. */
@@ -493,13 +509,16 @@ export class Atmosphere {
   /** After a WebGL context restore: render targets are gone, regenerate on next frame. */
   resetEnvironment(): void {
     this.envKey = '';
+    this.envSlot = NaN;
     this.envTarget = null;
     this.pmrem = null;
+    this.skyCube = null;
   }
 
   dispose(): void {
     this.envTarget?.dispose();
     this.pmrem?.dispose();
+    this.skyCube?.target.dispose();
     for (const p of this.points) p.dispose();
     this.sun.dispose();
   }

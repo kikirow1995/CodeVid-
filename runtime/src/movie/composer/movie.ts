@@ -6,11 +6,13 @@
  * seeking, fast-forward and frame-exact export all show the same picture.
  */
 import type { FxApi, FxPassSpec, LoadApi, Movie, Off, StyleApi, StyleDef } from '../../api';
+import { captionBox, captionTop } from '../../gfx/caption-box';
 import { ORDER, UPDATE_ORDER, type Kernel, type StageInternal } from '../../kernel';
 import { makeCharacterNode } from '../character';
 import { hashInt, hashString } from '../util/rng';
 import type { Warn } from '../util/validate';
 import { MovieSound, knownDuration } from './audio';
+import { CharacterElement } from './elements/character';
 import { VideoElement } from './elements/media';
 import { SceneRuntime, type SceneEnv } from './scene';
 import { normalizeMovie, type NMovie, type NVoice } from './spec';
@@ -85,7 +87,7 @@ export class MovieRuntime implements Movie {
     k.stage({});
     this.styleDef = this.applyStyle();
     const chain = k.uses.fx || [];
-    this.th = makeTheme(this.styleDef, stage.width, stage.height, chain.includes('letterbox'));
+    this.th = makeTheme(this.styleDef, stage.width, stage.height, chain.includes('letterbox'), this.makeRoomForCaptions(stage));
     this.seed = hashInt((k.boot?.seed ?? 1) * 31 + hashString(this.m.title || 'movie'));
     this.t0 = k.clock.time > 0.001 ? k.clock.time : 0;
     this.sound = new MovieSound(k, warn, this.report);
@@ -110,6 +112,21 @@ export class MovieRuntime implements Movie {
   }
 
   // ── setup ──────────────────────────────────────────────────────────────────
+
+  /**
+   * Landscape: captions share the bottom of the frame with the characters, so put them low and have
+   * the characters stand above them. Returns the height from which the captions take over.
+   */
+  private makeRoomForCaptions({ width: W, height: H }: { width: number; height: number }): number {
+    const m = this.m;
+    const talking = m.scenes.some((s) => s.voice.length > 0 && s.elements.some((e) => e.type === 'character'));
+    if (!m.captions || !talking || H > W) return H;
+    const style = { margin: Math.round(H * 0.04), ...m.captionStyle };
+    const box = captionBox(style, W, H);
+    if (box.position !== 'bottom') return H;
+    m.captionStyle = style;
+    return captionTop(box, H);
+  }
 
   private applyStyle(): StyleDef | undefined {
     const k = this.k;
@@ -432,12 +449,10 @@ export class MovieRuntime implements Movie {
   }
 
   /** The live object behind an element id (character, text/shape/particle node), if any. */
-  get(id: string): unknown {
+  get(id: string): ReturnType<Movie['get']> {
     for (const rt of this.runtimes) {
       const el = rt.byId.get(id);
-      if (!el) continue;
-      const ch = (el as { char?: unknown }).char;
-      return ch ?? el.node ?? undefined;
+      if (el) return el instanceof CharacterElement ? el.char : (el.node ?? undefined);
     }
     return undefined;
   }

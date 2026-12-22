@@ -236,8 +236,8 @@ export class Estimator {
         const profile = this.mix3(lo / sum, mi / sum, hi / sum, r.bus === 'voice');
         const flux = was <= pos ? maxIn(bp.onset, bp.hop, was, pos) : Math.max(maxIn(bp.onset, bp.hop, was, len), maxIn(bp.onset, bp.hop, -bp.hop, pos));
         const on = flux / Math.max(0.02, bp.peak);
-        this.add(r, rms * g, profile);
-        if (on > 0.25) this.hit(Math.min(1, on * 3), Math.max(rms, flux) * gOn);
+        this.add(r, rms * r.trim * g, profile);
+        if (on > 0.25) this.hit(Math.min(1, on * 3), Math.max(rms, flux) * r.trim * gOn);
         return;
       }
       case 'ambience': {

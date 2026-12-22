@@ -120,7 +120,7 @@ describe('record timelines', () => {
   it('integrates rate changes into the source position', () => {
     const r: BufferRec = {
       ...base, kind: 'buffer', bus: 'music', start: 0, from: 0, source: 'x', buffer: null, failed: false, offset: 1, length: Infinity,
-      loop: false, rate: 1, ratePts: [{ t: 2, v: 2 }], pan: 0, fadeOut: 0, long: true,
+      loop: false, rate: 1, ratePts: [{ t: 2, v: 2 }], pan: 0, fadeOut: 0, trim: 1, long: true,
     };
     expect(sourcePos(r, 1)).toBeCloseTo(2);
     expect(sourcePos(r, 3)).toBeCloseTo(1 + 2 + 2);

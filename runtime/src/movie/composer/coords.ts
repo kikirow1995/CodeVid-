@@ -1,6 +1,6 @@
 /**
  * Positions as AI-written specs give them: design units (number or numeric string, "120px"),
- * a percentage of the stage ("25%"), or a named anchor (left/center/right, top/middle/bottom).
+ * a percentage of the stage ("25%"), or a named anchor (left/center/right, top/middle/bottom, floor).
  * Pure — unit tested.
  */
 import type { Theme } from './theme';
@@ -14,7 +14,7 @@ const PERCENT = /^(-?\d+(?:\.\d+)?)\s*%$/;
 const PIXELS = /^(-?\d+(?:\.\d+)?)\s*(?:px|u)?$/;
 
 /** The parts of the theme positions depend on. */
-export type Frame = Pick<Theme, 'W' | 'H' | 'top' | 'bottom'>;
+export type Frame = Pick<Theme, 'W' | 'H' | 'top' | 'bottom' | 'floor'>;
 
 /** A coordinate on one axis, or undefined when the value is not a position. */
 export function coordOf(v: unknown, axis: 'x' | 'y', th: Frame): number | undefined {
@@ -30,6 +30,7 @@ export function coordOf(v: unknown, axis: 'x' | 'y', th: Frame): number | undefi
     const f = X_NAMES[s];
     return f === undefined ? undefined : f * th.W;
   }
+  if (s === 'floor' || s === 'ground') return th.floor;
   const f = Y_NAMES[s];
   return f === undefined ? undefined : th.top + f * (th.bottom - th.top);
 }

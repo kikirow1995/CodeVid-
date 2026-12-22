@@ -106,6 +106,17 @@ export class CameraRig implements CameraMoves {
     if (p.y < floor) p.y = floor;
   }
 
+  /** The camera was placed before there was a terrain: if that put it inside a hill, stand it on top. */
+  standOnGround(): void {
+    const g = this.ground();
+    const p = this.camera.position;
+    if (!g || Math.abs(p.x) > g.size / 2 || Math.abs(p.z) > g.size / 2) return;
+    const floor = g.heightAt(p.x, p.z) + 1.2;
+    if (p.y >= floor) return;
+    p.y = floor;
+    this.camera.lookAt(this.target);
+  }
+
   // ───────────────────────────── public moves ─────────────────────────────
 
   orbit(target: [number, number, number], opts: { radius?: number; height?: number; speed?: number; start?: number } = {}): Off {
@@ -125,6 +136,7 @@ export class CameraRig implements CameraMoves {
       pose: (t, _dt, pos, look) => {
         const a = a0 + speed * (t - t0);
         pos.set(tgt.x + Math.sin(a) * radius, tgt.y + height, tgt.z + Math.cos(a) * radius);
+        this.clampToGround(pos);
         look.copy(tgt);
         return true;
       },
@@ -274,6 +286,7 @@ export class CameraRig implements CameraMoves {
           const p = ease(clamp((t - start) / duration, 0, 1));
           const a = a0 + p * 0.35;
           pos.set(tgt.x + Math.sin(a) * radius, tgt.y + h0 + (h1 - h0) * p, tgt.z + Math.cos(a) * radius);
+          this.clampToGround(pos);
           look.copy(tgt);
           return true;
         },

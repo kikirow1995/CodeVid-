@@ -9,6 +9,7 @@ import type { BusName } from '../api';
 import type { Kernel } from '../kernel';
 import { Estimator } from './analysis/estimate';
 import { AssetCache } from './assets';
+import { onClock } from './automation';
 import { AudioCore } from './core';
 import { gain } from './dsp';
 import { LiveEngine } from './live';
@@ -99,6 +100,11 @@ export class AudioEngine {
       return null;
     }
     if (this.liveMode) this.startLive(this.context);
+    else {
+      // A silent context stands still. Let its time be the master clock, so that code which times
+      // things on it does the same as in the preview.
+      Object.defineProperty(this.context, 'currentTime', { configurable: true, get: () => this.core.now() });
+    }
     return this.context;
   }
 
@@ -125,7 +131,10 @@ export class AudioEngine {
     if (this.live || this.k.mode !== 'record') return;
     this.live_ = true;
     const c = this.ctx();
-    if (c && !this.live) this.startLive(c);
+    if (c && !this.live) {
+      delete (c as { currentTime?: number }).currentTime;
+      this.startLive(c);
+    }
     if (this.live) this.k.log('debug', '[audio] real-time recording: live sound on');
   }
 
@@ -143,9 +152,14 @@ export class AudioEngine {
     if (!c) return null;
     if (this.live) this.exposed = { master: this.live.graph.master, buses: this.live.graph.buses };
     else {
+      const standIn = (): GainNode => {
+        const g = gain(c, 1);
+        onClock(g.gain, c, () => this.core.now());
+        return g;
+      };
       const buses = {} as Record<BusName, GainNode>;
-      for (const b of BUSES) buses[b] = gain(c, 1);
-      this.exposed = { master: gain(c, 1), buses };
+      for (const b of BUSES) buses[b] = standIn();
+      this.exposed = { master: standIn(), buses };
     }
     return this.exposed;
   }

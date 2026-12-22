@@ -206,6 +206,7 @@ export function createAudioApi(engine: AudioEngine): AudioApi {
       ratePts: [],
       pan: clamp(num(o.pan, 0), -1, 1),
       fadeOut: clamp(num(o.fadeOut, 0), 0, 60),
+      trim: 1,
     };
     rec.fadeIn = clamp(num(o.fadeIn, 0), 0, 60);
     core.add(rec);
@@ -303,7 +304,27 @@ export function createAudioApi(engine: AudioEngine): AudioApi {
       }
     }
 
+    // Tempo and key are settled the first time anything asks for them…
+    let character: { mood: MusicMood; genre: MusicGenre; bpm: number; key: Key } | null = null;
+    const settle = () => {
+      if (character) return character;
+      const style = k.services.styles?.current()?.music;
+      const mg = resolveMoodGenre(mood ?? (style?.mood as MusicMood | undefined), genre ?? (style?.genre as MusicGenre | undefined));
+      const rng = new Prng(hash32(pieceSeed, 0xb9));
+      const bpm = Number.isFinite(bpmOpt)
+        ? clamp(bpmOpt, 40, 220)
+        : style?.bpm && !mood && !genre ? clamp(num(style.bpm, 110), 40, 220) : defaultBpm(mg.mood, mg.genre, rng);
+      return (character = { ...mg, bpm, key: key ?? chooseKey(mg.mood, rng) });
+    };
+    // …but the form depends on the length, and pieces often set CV.duration() after starting the
+    // music (and after reading its tempo): follow it until the piece has begun.
+    const length = (): number | undefined => {
+      if (Number.isFinite(durOpt) && durOpt > 0) return durOpt;
+      const total = k.clock.duration;
+      return total !== undefined && total > start + 1 ? total - start : undefined;
+    };
     let plan: Plan | null = null;
+    let begun = false;
     let composer: Composer | null = null;
     const rec: MusicRec = {
       ...base(start, 'music', clamp(num(o.volume, 1), 0, 4)),
@@ -312,33 +333,20 @@ export function createAudioApi(engine: AudioEngine): AudioApi {
       intensity,
       intPts: [],
       plan: () => {
-        if (plan) return plan;
-        // Built lazily: projects often set CV.duration() after starting the music.
-        const style = k.services.styles?.current()?.music;
-        const mg = resolveMoodGenre(mood ?? (style?.mood as MusicMood | undefined), genre ?? (style?.genre as MusicGenre | undefined));
-        const rng = new Prng(hash32(pieceSeed, 0xb9));
-        const bpm = Number.isFinite(bpmOpt)
-          ? clamp(bpmOpt, 40, 220)
-          : style?.bpm && !mood && !genre ? clamp(num(style.bpm, 110), 40, 220) : defaultBpm(mg.mood, mg.genre, rng);
-        const clockDur = k.clock.duration;
-        let duration: number | undefined;
-        if (Number.isFinite(durOpt) && durOpt > 0) duration = durOpt;
-        else if (clockDur !== undefined && clockDur > start + 1) duration = clockDur - start;
-        plan = buildPlan({
-          mood: mg.mood,
-          genre: mg.genre,
-          bpm,
-          key: key ?? chooseKey(mg.mood, rng),
-          seed: pieceSeed,
-          start,
-          duration,
-          structure,
-          barsPerSection: bars,
-        });
+        const duration = length();
+        if (plan && begun) {
+          if (plan.endless && duration !== undefined) warn('music-length', 'CV.duration() was set after the music had started, so the music has no ending — call CV.duration() at the top of the piece');
+          return plan;
+        }
+        begun = !core.setupPhase;
+        if (plan?.req.duration !== duration || !plan) {
+          plan = buildPlan({ ...settle(), seed: pieceSeed, start, duration, structure, barsPerSection: bars });
+        }
         return plan;
       },
       composer: () => {
-        if (!composer) composer = new Composer(rec.plan(), (t) => stepAt(rec.intensity, rec.intPts, t));
+        const p = rec.plan();
+        if (composer?.plan !== p) composer = new Composer(p, (t) => stepAt(rec.intensity, rec.intPts, t));
         return composer;
       },
     };

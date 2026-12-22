@@ -10,7 +10,7 @@ import { createWarn } from './util/validate';
 
 /** Returned if a movie cannot be built at all, so project code keeps running. */
 function inertMovie(): Movie {
-  return { duration: 0, scenes: [], sceneIndex: -1, on: () => () => undefined };
+  return { duration: 0, scenes: [], sceneIndex: -1, on: () => () => undefined, get: () => undefined, destroy: () => undefined };
 }
 
 export function installMovie(k: Kernel): void {

@@ -68,18 +68,20 @@ CV.movie({
       elements: [
         {
           type: 'custom',
+          x: 1605,
+          y: 'floor',
           z: -1,
           draw: (ctx, t) => {
-            // the old oak with the kite stuck in it
+            // the old oak with the kite stuck in it, standing where the characters stand
             ctx.fillStyle = '#5a3a28';
-            ctx.fillRect(1570, 560, 70, 400);
+            ctx.fillRect(-35, -400, 70, 400);
             ctx.fillStyle = '#3f7a4a';
-            for (const [cx, cy, r] of [[1605, 470, 190], [1480, 540, 130], [1730, 540, 140], [1605, 600, 150]]) {
+            for (const [cx, cy, r] of [[0, -490, 190], [-125, -420, 130], [125, -420, 140], [0, -360, 150]]) {
               ctx.beginPath();
               ctx.arc(cx, cy, r, 0, Math.PI * 2);
               ctx.fill();
             }
-            drawKite(ctx, 1690, 430, t, 0.05);
+            drawKite(ctx, 85, -530, t, 0.05);
           },
         },
         { id: 'lily', type: 'character', character: lily, x: 240, walkTo: [{ x: 720, at: 0.3 }] },
@@ -99,15 +101,15 @@ CV.movie({
       transition: { type: 'fade', duration: 1 },
       elements: [
         { type: 'particles', preset: 'fireflies' },
-        { type: 'custom', draw: (ctx, t) => {
-          // the rescued kite flying high on its string
+        { type: 'custom', x: 840, y: 'floor', draw: (ctx, t) => {
+          // the rescued kite flying high on its string, from Lily's hand
           ctx.strokeStyle = 'rgba(255,255,255,0.7)';
           ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.moveTo(840, 720);
-          ctx.quadraticCurveTo(1150, 560, 1450 + Math.sin(t) * 20, 330);
+          ctx.moveTo(0, -250);
+          ctx.quadraticCurveTo(310, -410, 610 + Math.sin(t) * 20, -620);
           ctx.stroke();
-          drawKite(ctx, 1450 + Math.sin(t) * 20, 330 + Math.cos(t * 1.3) * 12, t, 0.18);
+          drawKite(ctx, 610 + Math.sin(t) * 20, -620 + Math.cos(t * 1.3) * 12, t, 0.18);
         } },
         { id: 'lily', type: 'character', character: lily, x: 780, action: 'cheer' },
         { id: 'biscuit', type: 'character', character: biscuit, x: 1060, scale: 0.8, facing: -1, action: 'dance' },

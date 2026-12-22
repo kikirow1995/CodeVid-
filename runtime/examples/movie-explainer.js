@@ -35,7 +35,7 @@ const movie = CV.movie({
           scale: 1.35,
           action: 'talk',
         },
-        { type: 'text', text: 'Built by people\nwho hate messy notes', x: 560, y: 430, style: { size: 64, align: 'left', effect: 'slideUp' } },
+        { type: 'text', text: 'Built by people\nwho hate messy notes', x: 'left', y: 330, style: { size: 64, align: 'left', effect: 'slideUp' } },
         { type: 'lowerThird', name: 'Maya Chen', role: 'Founder, Nimbus', in: 1.2 },
       ],
       voice: [{ text: 'I kept losing ideas in a hundred scattered notes. So we built something smarter.', speaker: 'maya' }],

@@ -1,5 +1,6 @@
 import type { CaptionStyle, CaptionsApi } from '../api';
 import { ORDER } from '../kernel';
+import { CAPTION_LINES, captionBox, type CaptionBox } from './caption-box';
 import type { Gfx } from './context';
 import { bodyFamily } from './draw/api';
 import { pathRoundRect } from './draw/geometry';
@@ -11,7 +12,6 @@ import { clamp01, num } from './util/num';
 /** Fade in/out length, and the gap under which consecutive cues swap without fading. */
 const FADE = 0.15;
 const ABUT = 0.2;
-const MAX_LINES = 2;
 
 export interface CaptionPage {
   text: string;
@@ -154,23 +154,21 @@ export class Captions implements CaptionsApi {
 
   // ───────────────────────────── layout ─────────────────────────────
 
-  private metrics(): { W: number; H: number; size: number; maxWidth: number } {
+  private metrics(): CaptionBox & { W: number; H: number } {
     const st = this.gfx.k.currentStage;
     const W = st ? st.width : 1920;
     const H = st ? st.height : 1080;
-    const size = Math.max(8, num(this.st.size, Math.round(Math.min(W, H) * 0.05)));
-    const maxWidth = Math.max(size * 4, num(this.st.maxWidth, Math.min(W * 0.8, size * 21)));
-    return { W, H, size, maxWidth };
+    return { W, H, ...captionBox(this.st, W, H) };
   }
 
-  private syncParams(size: number, maxWidth: number): string {
+  private syncParams({ size, maxWidth, lineHeight }: CaptionBox): string {
     const s = this.st;
     const p = this.params;
     p.family = typeof s.font === 'string' && s.font.trim() ? s.font : bodyFamily(this.gfx);
     p.size = size;
     p.weight = weightString(s.weight, '700');
     p.italic = !!s.italic;
-    p.lineHeight = num(s.lineHeight, 1.25);
+    p.lineHeight = lineHeight;
     p.spacing = num(s.letterSpacing, 0);
     p.uppercase = !!s.uppercase;
     p.maxWidth = maxWidth;
@@ -183,8 +181,8 @@ export class Captions implements CaptionsApi {
     this.fonts.ensure(this.params.family, this.params.weight);
     const full = this.engine.layout(c.text, this.params);
     const texts: string[] = [];
-    for (let i = 0; i < full.lines.length; i += MAX_LINES) {
-      texts.push(full.lines.slice(i, i + MAX_LINES).join(' ').trim());
+    for (let i = 0; i < full.lines.length; i += CAPTION_LINES) {
+      texts.push(full.lines.slice(i, i + CAPTION_LINES).join(' ').trim());
     }
     const spans = splitTimes(
       c.start,
@@ -214,8 +212,7 @@ export class Captions implements CaptionsApi {
     }
     if (idx < 0) return null;
     const cue = this.cues[idx];
-    const m = this.metrics();
-    this.paginate(cue, this.syncParams(m.size, m.maxWidth));
+    this.paginate(cue, this.syncParams(this.metrics()));
     for (const page of cue.pages) {
       if (t >= page.start && t < page.end) return { cue, index: idx, page };
     }
@@ -240,18 +237,13 @@ export class Captions implements CaptionsApi {
     if (!(alpha > 0)) return;
 
     const s = this.st;
-    const { W, H, size } = this.metrics();
-    const portrait = H > W;
-    const pos = s.position === 'top' || s.position === 'center' ? s.position : 'bottom';
-    const margin = num(s.margin, pos === 'center' ? 0 : portrait ? H * 0.2 : H * 0.08);
+    const { W, H, size, position, margin, padX, padY } = this.metrics();
     const box = s.box !== false;
-    const padX = size * 0.5;
-    const padY = size * 0.24;
     const textH = l.lines.length * l.advance;
     let top: number;
-    if (pos === 'top') top = margin + (box ? padY : 0);
-    else if (pos === 'center') top = H / 2 - textH / 2;
-    else top = H - margin - textH - (box ? padY : 0);
+    if (position === 'top') top = margin + padY;
+    else if (position === 'center') top = H / 2 - textH / 2;
+    else top = H - margin - textH - padY;
     const align: CanvasTextAlign = s.align === 'left' || s.align === 'right' ? s.align : 'center';
     const anchorX = align === 'left' ? W * 0.1 : align === 'right' ? W * 0.9 : W / 2;
     this.top = top;

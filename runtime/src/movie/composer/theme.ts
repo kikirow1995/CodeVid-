@@ -48,7 +48,8 @@ function letterboxRatio(style: StyleDef | undefined, chainHasLetterbox: boolean)
 const DEFAULT_FONT = "Inter, 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif";
 const DEFAULT_PALETTE = ['#5b8cff', '#ff6b8b', '#ffc94d', '#38d9a9', '#a77bff', '#ff8f4d', '#4dd2ff'];
 
-export function makeTheme(style: StyleDef | undefined, W: number, H: number, chainHasLetterbox = false): Theme {
+/** `clearFrom`: height from which the bottom of the stage is taken (by captions). */
+export function makeTheme(style: StyleDef | undefined, W: number, H: number, chainHasLetterbox = false, clearFrom = H): Theme {
   const u = Math.max(0.3, Math.min(W, H) / 1080);
   const ratio = letterboxRatio(style, chainHasLetterbox);
   const bar = ratio !== undefined && W / H < ratio ? (H - W / ratio) / 2 : 0;
@@ -75,8 +76,9 @@ export function makeTheme(style: StyleDef | undefined, W: number, H: number, cha
     top: bar,
     bottom: H - bar,
     // Portrait: captions sit a fifth of the way up (above social-app UI), so characters stand
-    // just above them instead of having captions across their faces.
-    floor: H > W ? H * 0.7 : Math.min(H * 0.9, H - bar - H * 0.035),
+    // just above them instead of having captions across their faces. Landscape: above the captions,
+    // with room for a camera that moves in.
+    floor: H > W ? H * 0.7 : Math.min(H * 0.9, H - bar - H * 0.035, clearFrom - H * 0.03),
   };
 }
 

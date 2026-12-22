@@ -88,6 +88,9 @@ export class MovieSound {
     for (const sc of scenes) {
       const n = sc.n;
       for (const line of n.voice) {
+        // A line whose scene is over before it starts is not heard; one that runs over is cut off.
+        if (line.start >= n.duration) continue;
+        const until = line.start + line.duration > n.duration + 0.05 ? n.end : undefined;
         const at = n.start + line.start;
         let speakerEl: CharacterElement | null = null;
         if (line.speaker) {
@@ -96,7 +99,7 @@ export class MovieSound {
           else this.warn(`speaker-${n.id}-${line.speaker}`, `CV.movie: voice speaker "${line.speaker}" in scene "${n.id}" is not a character element id there — no lip sync.`);
         }
         let start = at;
-        let dur = line.duration;
+        let dur = until === undefined ? line.duration : until - at;
         if (voice) {
           try {
             const vl = voice.say(line.text, {
@@ -104,6 +107,7 @@ export class MovieSound {
               voice: line.voice,
               rate: line.rate,
               at,
+              until,
               speaker: speakerEl ? speakerEl.char.speakerId : line.speaker,
               captions: m.captions,
             });

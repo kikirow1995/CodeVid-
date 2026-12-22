@@ -102,6 +102,18 @@ describe('composer', () => {
       }
     }
   });
+  it('gives the same notes in whatever order the bars are made', () => {
+    // The preview composes a long piece as it plays; the export composes it again from the start.
+    for (const genre of GENRES) {
+      const plan = buildPlan(req(genre, 'happy', 180));
+      const played = new Composer(plan, () => 0.7);
+      const inOrder = Array.from({ length: plan.contentBars + 1 }, (_, b) => JSON.stringify(played.notes(b)));
+      const again = Array.from({ length: plan.contentBars + 1 }, (_, b) => JSON.stringify(played.notes(b)));
+      const single = inOrder.map((_, b) => JSON.stringify(new Composer(plan, () => 0.7).notes(b)));
+      expect(again, genre).toEqual(inOrder);
+      expect(single, genre).toEqual(inOrder);
+    }
+  });
   it('different seeds give different pieces', () => {
     const p1 = buildPlan(req('electronic', 'happy', 30, 1));
     const p2 = buildPlan(req('electronic', 'happy', 30, 2));

@@ -42,13 +42,14 @@ export async function renderOffline(core: AudioCore, duration: number, sampleRat
   graph.master.gain.setValueAtTime(m.v0, 0);
   for (const p of m.pts) graph.master.gain.setTargetAtTime(p.v, p.t, 0.015);
 
-  // Records in start order (the log is in creation order).
+  // One-shots are synthesized whole from their start, even if they are only heard from later on.
+  const due = (r: Rec): number => (r.kind === 'sfx' || r.kind === 'tone' ? r.start : r.from);
   const recs: Rec[] = core.log.filter((r) => r.kind !== 'speech' && r.from < dur && effectiveEnd(r) > r.from);
-  recs.sort((a, b) => a.from - b.from);
+  recs.sort((a, b) => due(a) - due(b));
   const perfs: Performer[] = [];
   let next = 0;
   const scheduleUntil = (until: number): void => {
-    while (next < recs.length && recs[next].from < until) {
+    while (next < recs.length && due(recs[next]) < until) {
       const r = recs[next++];
       if (r.kind === 'buffer' && !r.buffer) continue;
       const p = createPerformer(env, r, r.from);

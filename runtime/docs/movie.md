@@ -91,7 +91,7 @@ skies and patterns give text a lighter shadow.
 |---|---|
 | `type` | text title lowerThird counter image video shape character particles bars custom (aliases: heading, chart, stat, photo, emitter…; missing type is guessed from fields). |
 | `id` | needed for `speaker`, `movie.get(id)`. Characters default to `character.name`. |
-| `x`, `y` | design units, `'30%'`, or `'left'\|'center'\|'right'` / `'top'\|'middle'\|'bottom'`. Defaults: centred (characters stand on the floor: 0.9 H landscape, 0.7 H portrait). |
+| `x`, `y` | design units, `'30%'`, or `'left'\|'center'\|'right'` / `'top'\|'middle'\|'bottom'\|'floor'`. Defaults: centred; characters stand on the floor, which is just above the captions — use `y:'floor'` for whatever stands beside them. |
 | `scale`, `rotation` (rad), `alpha` | base values (animatable). |
 | `in`, `out` | appear / leave (scene seconds). No `in` → staggered auto entrance (0.2 s, +0.15 s each) for content; scenery (characters, particles, custom, full-width images/shapes) is there from the start. |
 | `enter`, `exit` | `'fade'\|'rise'\|'pop'\|'zoom'\|'none'` over the type default (text animates via `style.effect` instead). |
@@ -112,7 +112,7 @@ skies and patterns give text a lighter shadow.
 | `character` | `character:{…spec}`, `action`, `expression`, `facing:'left'\|'right'` (default: towards the centre), `scale`, `walkTo:[{x, y, at, run, speed}]`. Animate `action`, `expression`, `facing`, `x`. |
 | `particles` | `preset` (fire smoke sparks rain snow confetti magic dust explosion bubbles stars fireflies leaves embers steam hearts coins warp petals glitter debris splash trail), `options` or flat `rate burst max life speed angle spread gravity size colors area…`. No x/y → ambient presets fill the screen; `in`/`out` start/stop emission (live particles fade out). Needs the gfx module. |
 | `bars` | `data:[{label, value, color}]` (or `[['A', 3]]`, `[3, 5]`, `{A: 3}`, `labels`+`values`), `title`, `highlight` (label or index — others dim), `prefix`, `suffix`/`unit`, `decimals`, `horizontal` (auto for > 7 bars or long labels), `colors`, `card`, `w`, `h`. Bars grow in sequence, values count up, nice gridlines. |
-| `custom` | `draw(ctx, t, sceneTime)` — local space, origin at the element's x/y, alpha/entrance/animate applied. |
+| `custom` | `draw(ctx, t, sceneTime)` — local space, origin at the element's x/y (default `0, 0`: stage coordinates), alpha/entrance/animate applied. |
 
 ### Characters in scenes
 
@@ -234,11 +234,11 @@ CV.after(1, () => bob.moveTo(1500, undefined, { run: true }).then(() => { bob.ac
 ## Gotchas
 
 - Times are scene-relative seconds; an element whose `in` is past the scene end never shows (warns).
-- Omit `duration` on narrated scenes — the voice decides. Explicit durations shorter than the voice cut it off.
+- Omit `duration` on narrated scenes — the voice decides. A shorter `duration` cuts the voice and its caption off when the scene ends.
 - Device speech (voice lines without `asset`) is preview-only and silent in exports; generate voice assets for the final video. Captions and lip sync work either way.
 - `speaker` must be an element `id` in the same scene (characters default their id to `character.name`).
 - Positions are for the current stage size. Fixed numbers like `x: 1500` fall off a portrait stage — prefer `'75%'` / anchors, or read `CV.stage().width`.
-- Characters stand on `y` (their feet). Default floor 0.9 H (0.7 H portrait, above the captions); letterboxed styles keep everything inside the bars.
+- Characters stand on `y` (their feet). The default floor is clear of the captions: about 0.78 H with talking characters (0.9 H without captions), 0.7 H portrait; inside the bars in letterboxed styles. Give scenery `y:'floor'` instead of a number so it stands on the same ground.
 - Lower titles, lower thirds and charts move up automatically when captions are on — don't place your own text in the bottom 20 %.
 - `onDraw`/`custom` code must be pure functions of `t`/`sceneTime` (no `Math.random()`, no accumulated state) or seeking and export will differ. Errors are reported once and that drawing is skipped.
 - Scene `fx` replaces the whole chain for that scene (the style's own passes come back afterwards) — include `'letterbox'` again if a cinematic scene sets its own fx.
