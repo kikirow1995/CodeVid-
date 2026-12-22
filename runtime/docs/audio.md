@@ -20,8 +20,8 @@ CV.onDraw((ctx, t) => drawBars(CV.audio.analyser.bands(32)));                // 
   a sound, but they log, time and estimate everything the same way (so captures and exports match).
 - **Clock.** Sounds are scheduled ~150 ms ahead on a 25 ms timer from the clock. Pause/play, seek,
   loop restart, the end of a fast-forward (backward seeks reload and fast-forward) and rate changes
-  resync: long sounds (music, ambience, assets, voice) restart at the right offset, short ones
-  already late by > 0.1 s are skipped. Nothing starts while fast-forwarding.
+  resync: whatever should be sounding picks up at the right offset (music, ambience, assets, voice, long
+  effects and tones); short effects already in the past are skipped. Nothing starts while fast-forwarding.
 - **Loop restart.** Records made during setup (top-level code) replay on every loop; records made
   later (in `CV.after`, `onUpdate`, input handlers) are dropped at the wrap — the code that made them
   runs again.
@@ -50,8 +50,8 @@ CV.onDraw((ctx, t) => drawBars(CV.audio.analyser.bands(32)));                // 
 | `analyser.bands(n)` | n log-spaced bands 40 Hz–16 kHz, each 0–1. |
 | `analyser.beat()` | `true` on the frame of a strong onset: kicks/snares in music (not every hat or bass note), hits and UI sounds on their own. |
 | `volume` / `muted` | Listening volume 0–1 / mute (host controls set these). Not applied to recordings. |
-| `ctx` | THE AudioContext (`latencyHint: 'interactive'`). In headless/smooth record it exists but is silent. |
-| `master`, `buses.{music,sfx,voice,ambience}` | GainNodes. Setting `.gain.value` works live and is sampled every frame into the log (exported). In silent modes they are stand-ins. |
+| `ctx` | THE AudioContext (`latencyHint: 'interactive'`). In headless/smooth record it is silent and its `currentTime` is the piece's clock. |
+| `master`, `buses.{music,sfx,voice,ambience}` | GainNodes. `.gain.value` and ramps (`gain.linearRampToValueAtTime(0.2, CV.audio.ctx.currentTime + 2)`) work live and in exports: the level is sampled every frame. |
 | `unlocked` / `unlock()` | Context running? / resume it (call from a gesture). Always true/resolved in silent modes. |
 | `stream` | MediaStream of the full mix (before volume/mute) for realtime recording. |
 | `renderOffline(duration, sampleRate=48000)` | Render the whole log offline (waits for pending decodes) → `AudioBuffer`. Optional 3rd arg `onProgress(p)` (0–1). |
@@ -121,7 +121,7 @@ underwater · crowd · cafe (murmur, cups) · river · birds · room-tone. Synon
 
 | Member | What it does |
 |---|---|
-| `say(text, opts?)` | Speak a line → **VoiceLine**. opts: `asset` (speech file — plays on the voice bus, its real length sets the timing, exports), `at` (clock s; default: after the line in progress + 0.2 s, else now), `volume=1`, `captions=true`, `speaker` (name for `level(speaker)`), `voice`/`rate=1`/`pitch=1` (device speech only). Ducks music to 0.42 and ambience to 0.7 while speaking. |
+| `say(text, opts?)` | Speak a line → **VoiceLine**. opts: `asset` (speech file — plays on the voice bus, its real length sets the timing, exports), `at` (clock s; default: after the line in progress + 0.2 s, else now), `until` (clock s: cut the line off there), `volume=1`, `captions=true`, `speaker` (name for `level(speaker)`), `voice`/`rate=1`/`pitch=1` (device speech only). Speech files are levelled to about −16 LUFS, so `volume` is relative to that. Ducks music to 0.25 and ambience to 0.7 while speaking. |
 | `script(lines)` | `[{ text, asset?, at?, speaker?, gap?=0.25 }]` — lines follow each other; `gap` is the pause before that line; an explicit `at` is honoured. Returns VoiceLines. |
 | `voices()` | Device voice names (`[]` when unavailable). |
 | `level(speaker?)` | Speech loudness 0–1 for lip sync: from the asset's envelope, or a deterministic syllable envelope for device speech. With `speaker`, only that speaker's lines. Also `k.services.voiceLevel`. |
@@ -163,7 +163,8 @@ const lines = CV.voice.script([
   { text: 'Every cell has a nucleus.', asset: 'vo-1' },
   { text: 'Inside it lives the DNA.', asset: 'vo-2', gap: 0.6 },
 ]);
-CV.duration(lines.at(-1).start + lines.at(-1).duration + 1);
+const last = lines[lines.length - 1];
+CV.duration(last.start + last.duration + 1);                   // may come after music(): its form still fits
 CV.onDraw(() => drawMouth(CV.voice.level()));
 ```
 
@@ -176,8 +177,12 @@ CV.audio.sfx('thunder', { at: 3.5, volume: 0.8, pan: -0.5 });
 
 **Game feedback** (sfx are cheap; per-frame calls are de-duplicated).
 ```js
-game.on('coin', () => CV.audio.sfx('coin', { pitch: 1 + combo * 0.06 }));
-game.on('hit', (e) => CV.audio.sfx('hit', { pan: (e.x - 960) / 960, variation: 0.4 }));
+game.player.on('overlap', (o) => {
+  if (o.tag !== 'coin') return;
+  o.destroy();
+  CV.audio.sfx('coin', { pitch: 1 + combo++ * 0.06 });
+});
+game.player.on('damage', (from) => CV.audio.sfx('hit', { pan: from ? (from.x - 960) / 960 : 0, variation: 0.4 }));
 ```
 
 **Audio-reactive spectrum.**

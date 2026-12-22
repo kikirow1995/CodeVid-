@@ -5,7 +5,7 @@
  */
 import type { AssetStore, PreviewProject, PreviewService, ShortcutService } from '../services';
 import type { Project, ProjectKind } from '../types';
-import { AssetBlobCache, toBootAssets } from './boot';
+import { AssetBlobCache, dataFileBlobs, toBootAssets } from './boot';
 import { createBundleLoader, type FetchLike } from './bundles';
 import type { PreviewContext } from './context';
 import { buildDocument } from './document';
@@ -48,7 +48,11 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
     const doc = deps.document ?? document;
     const base = () => deps.baseUrl ?? doc.baseURI;
     const bundles = createBundleLoader(base, deps.fetch);
-    const blobs = new AssetBlobCache(deps.assets);
+    const cache = new AssetBlobCache(deps.assets);
+    const readAssets: PreviewContext['readAssets'] = async (project, signal) => {
+      const read = await cache.read(project, signal);
+      return { ...read, blobs: [...read.blobs, ...dataFileBlobs(project.files)] };
+    };
     ctx = {
       doc,
       env: deps.frameEnv ?? browserFrameEnv(),
@@ -56,9 +60,9 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       previewUrl: () => new URL('preview.html', base()).href,
       running: (projectId) => note.running(projectId),
       build: (project, mode, extras) => buildDocument({ bundles, shortcuts: deps.shortcuts }, project, mode, extras),
-      readAssets: (project, signal) => blobs.read(project, signal),
+      readAssets,
       bootAssets: async (project, signal) => {
-        const read = await blobs.read(project, signal);
+        const read = await readAssets(project, signal);
         const out = await toBootAssets(read.blobs);
         return { assets: out.assets, failed: [...read.failed, ...out.failed] };
       },

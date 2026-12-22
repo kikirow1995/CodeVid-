@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AssetStore } from '../services';
-import { AssetBlobCache, createBoot, headlessBootOptions, newChannel, recordBootOptions, toBootAssets, transferList } from './boot';
+import { AssetBlobCache, createBoot, dataFileBlobs, headlessBootOptions, newChannel, recordBootOptions, toBootAssets, transferList } from './boot';
 import { seedFromId } from './seed';
 import { asset, project } from './testing';
 
@@ -108,6 +108,26 @@ describe('assets', () => {
     await cache.read(p);
     expect(s.getBlob.mock.calls.filter((c) => c[1] === 'a1')).toHaveLength(1);
     expect(s.getBlob.mock.calls.filter((c) => c[1] === 'a2')).toHaveLength(0);
+  });
+
+  it("hands the project's data files over like assets, but not code or notes", async () => {
+    const file = (content: string) => ({ content }) as ReturnType<typeof project>['files'][string];
+    const blobs = dataFileBlobs({
+      'main.js': file('CV.stage()'),
+      'style.css': file('body{}'),
+      'index.html': file('<p>'),
+      'notes.md': file('- ideas'),
+      'levels/one.JSON': file('{"rows":[1,2]}'),
+      'lyrics.txt': file('la la'),
+      'logo.svg': file('<svg/>'),
+    });
+    expect(blobs.map((b) => [b.meta.name, b.meta.kind, b.blob.type])).toEqual([
+      ['levels/one.JSON', 'other', 'application/json'],
+      ['logo.svg', 'image', 'image/svg+xml'],
+      ['lyrics.txt', 'other', 'text/plain'],
+    ]);
+    const { assets } = await toBootAssets(blobs);
+    expect(JSON.parse(new TextDecoder().decode(assets[0].buffer))).toEqual({ rows: [1, 2] });
   });
 
   it('creates fresh, transferable buffers for every load', async () => {

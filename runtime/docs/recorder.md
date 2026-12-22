@@ -30,12 +30,12 @@ A **DOM-only** piece (no canvas at all) cannot be exported: the export fails wit
 
 - Declare the length: `CV.duration(10)`. Export length = record `duration` ?? `CV.duration` ?? the app's hint ?? **10 s**.
 - Animate from clock time: `CV.onDraw((ctx, t) => …)`, `CV.clock.time`, timelines/tweens, `CV.after/every`.
-  Hand-written `requestAnimationFrame`, `performance.now()` and `Date.now()` are virtualized and work too.
-- Randomness from `CV.random` / `CV.rng(seed)` (seeded), not `Math.random()`: an export is a fresh run of the
-  piece, so unseeded randomness makes the video differ from what the preview showed.
+  Hand-written `requestAnimationFrame`, `performance.now()`, `Date.now()` and timers follow the clock too.
+- Randomness from `CV.random` / `CV.rng(seed)`. (`Math.random()` is seeded as well, so an export, which is a
+  fresh run of the piece, matches the preview either way.)
 - Schedule sound through `CV.audio` with clock times (`at:` seconds) or from clock callbacks
   (`CV.after`, timeline callbacks, `onUpdate`): smooth export renders the whole mix offline afterwards
-  and lines it up with the frames sample-exactly.
+  and lines it up with the frames sample-exactly. A piece that never makes a sound gets no audio track.
 - Draw everything that should be in the video on the stage (titles with `CV.draw.text` / `CV.text`, not HTML).
 - Don't wait for user input to make the piece progress: nobody clicks during an export
   (games export whatever the piece shows without input — e.g. an attract/demo mode).
@@ -74,7 +74,7 @@ Behaviour by mode:
 - Called while recording: warns and returns the running recording's promise.
 - Rejects with an `Error` whose message explains the problem (DOM-only piece, no MediaRecorder, …).
 
-Result: `blob` (video file), `mime` (`'video/mp4'` or `'video/webm'`, no codecs suffix), `duration` (s),
+Result: `blob` (video file), `mime` (`'video/mp4'`, `'video/webm'` or `'video/quicktime'`, no codecs suffix), `duration` (s),
 `width`/`height` (px). Use `URL.createObjectURL(blob)` to show it in a `<video>`; the preview frame is
 sandboxed, so downloads are the app's job (its Export button).
 
@@ -89,7 +89,7 @@ The app runs the piece in a fresh preview frame with `boot.mode = 'record'` and 
 | `height` | 1080 | **output** height; width = even(height × stage aspect); long side capped at 3840 |
 | `duration` | `CV.duration` ?? `boot.durationHint` ?? 10 | seconds (0.1–600); a non-looping piece that ends earlier ends the export |
 | `includeAudio` | true | mix of `CV.audio` |
-| `container` | `'auto'` | `'auto'`: MP4 (H.264 + AAC) when encodable, else WebM; `'mp4'`, `'webm'` force a preference |
+| `container` | `'auto'` | `'auto'`: MP4 (H.264 + AAC), else WebM, else MOV (H.264 + uncompressed sound, for iPhones that cannot encode AAC); `'mp4'`, `'webm'` force a preference |
 | `videoBitrate` | from size & fps | bits/s (200 k–100 M) |
 | `simulateInput` | true | games (`CV.game`) are played by the deterministic autopilot; `false` = no synthesized input |
 
@@ -101,15 +101,15 @@ Sizes for `height` 1080: 16:9 → 1920×1080 · 9:16 → 608×1080 · 1:1 → 10
 2. Re-renders the stage at exactly the output size (pixel-exact, no scaling) and frame 0 at t = 0.
 3. Frame n is rendered at t = n / fps and encoded with WebCodecs (H.264 / VP9 / VP8 / AV1), keyframe every 2 s.
 4. Audio pass: `CV.audio.renderOffline(frames / fps, 48000)` renders every scheduled sound offline; the result
-   is trimmed/padded to the video length and muxed (AAC in MP4, Opus in WebM/MP4).
-5. Finalize: fast-start MP4 (moov first) or WebM with duration + cues → `cv:record-result`.
+   is trimmed/padded to the video length and encoded (AAC in MP4, Opus in WebM/MP4, 16-bit PCM in MOV).
+5. Finalize: picture and sound are copied into the final file → `cv:record-result`. MP4/MOV files up to 32 MB
+   have their index first (they play while downloading), larger ones at the end; WebM gets duration + cues.
 
 Speed (headless desktop Chromium, software encoders, simple 2D scenes, render + encode): 720p 200–235 frames/s
 H.264, 125–170 VP9; 1080p 85–140 H.264, 63–100 VP9. Heavy scenes and slow phones take longer; the result is identical.
 
 Falls back to **realtime** (with a warning, sound included) when: the export bundle is not loaded; WebCodecs video
-encoding is missing (insecure context, old browser); or the encoder cannot start at that size. Without a WebCodecs audio
-encoder the smooth export stays frame-exact but has no sound (warns).
+encoding is missing (insecure context, old browser); or the encoder cannot start at that size.
 
 ### realtime
 1. Re-renders the stage at the output size, then plays from t = 0 in real time.
@@ -119,7 +119,7 @@ encoder the smooth export stays frame-exact but has no sound (warns).
 3. Stops at `duration` of playing time, at the piece's end, or on `host:record-stop`. A watchdog ends it early
    (warning) when the piece renders nothing for 5 s while playing, or needs > 4× real time; nothing rendered at all
    is an error.
-4. With the export bundle loaded: converted to a fast-start H.264 MP4 unless `container: 'webm'`
+4. With the export bundle loaded: converted to an H.264 MP4 unless `container: 'webm'`
    (H.264 input is copied, VP8/VP9 transcoded at a constant `fps`; failure keeps the original), and any WebM is
    remuxed to be seekable.
 
@@ -127,7 +127,7 @@ encoder the smooth export stays frame-exact but has no sound (warns).
 | Message | Fields |
 |---|---|
 | `cv:record-progress` | `progress` overall 0–1 (monotonic, ~every 2 %), `stage`: `'preparing'` → `'video'` → `'audio'` → `'finalizing'` |
-| `cv:record-result` | `blob`, `mime`, `duration`, `width`, `height`, `method` (actually used), `fps` |
+| `cv:record-result` | `blob`, `mime`, `duration`, `width`, `height`, `method` (actually used), `fps`, `audio` (`'included'`, `'none'` or `'unsupported'`), `speechMissing` (lines spoken by the device are not in the file) |
 | `cv:record-error` | `message` (human readable, shown to the user) |
 
 Progress spans: preparing 0–2 %, video 2–90 %, audio 90–96 %, finalizing 96–100 % (no audio pass: video 2–96 %).
@@ -147,15 +147,15 @@ Loaded by the app for record mode (mediabunny + WebCodecs). Runtime/app internal
 probe({ width, height, fps, container, audio }): Promise<{ container, videoCodec, audioCodec | null, mime } | null>
 createEncoder({ width, height, fps, container, videoBitrate?, audio?, audioLater?, keyFrameInterval?, background? }): Promise<FrameEncoder>
   encoder.addFrame(canvas, timestampSec, durationSec): Promise<void>   // other sizes are scaled (letterboxed if aspect differs > 1 %)
-  encoder.setAudio(buffer | null)          // audio to mux at finish (needs audioLater / audio)
-  encoder.finish(): Promise<Blob>          // in-memory fast-start MP4 or WebM
+  encoder.setAudio(buffer | null)          // audio to mux at finish (needs audioLater / audio); null = no audio track
+  encoder.finish(): Promise<Blob>          // MP4, MOV or WebM
   encoder.cancel(): Promise<void>
   encoder.{ mime, container, width, height, videoCodec, audioCodec, videoBitrate, frames }
 toMp4(blob, { onProgress?, frameRate? }?): Promise<{ blob, mime }>  // any recording → H.264 MP4 (re-encodes at constant frameRate); input on failure
 fixWebm(blob): Promise<{ blob, mime }>              // MediaRecorder WebM → seekable WebM (no re-encode)
 ```
 
-`probe` order for `'auto'`: MP4 H.264+AAC → WebM (VP9/VP8/AV1 + Opus/Vorbis) → MP4 video-only → WebM video-only;
+`probe` order for `'auto'`: MP4 H.264+AAC → WebM (VP9/VP8/AV1 + Opus/Vorbis) → MOV H.264+PCM → the same without sound;
 `null` = no WebCodecs video encoder. Dimensions are made even; `fps` ≤ 240.
 
 ## Recipes
@@ -226,12 +226,12 @@ ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,r_frame_
 - iOS Safari < 16.4 / old Android WebViews have no `VideoEncoder`: exports are real time (MediaRecorder MP4 on iOS).
 - Browsers without an AAC encoder (e.g. Chromium builds without proprietary codecs, Firefox) produce WebM for
   `'auto'` when the piece has sound; `container: 'mp4'` gives MP4 with Opus audio there.
-- Browsers with WebCodecs video but no `AudioEncoder` (older Safari) export frame-exact video without sound
-  (warns); real-time fallbacks depend on the audio context running in the export frame.
+- Browsers with WebCodecs video but no `AudioEncoder` (Safari before 26) export a MOV with uncompressed sound,
+  which takes about 11 MB per minute instead of 1. Photos and most apps open it.
 - Real-time recordings start the audio context; if the browser blocks it (no user gesture), the clip is silent.
 - `CV.recorder.record()` in the preview captures the canvas as displayed: post-FX output, current resolution,
   and the playing loop. Use the app's Export for exact length, resolution and frames.
-- `Math.random()` in draw code makes exports differ from the preview (and from each other): use `CV.rng`.
 - DOM overlays are never recorded; draw titles and UI on the stage.
-- The last stage ('finalizing', 96–100 %) can take seconds on slow phones: the file is assembled in memory and
-  real-time recordings are converted to MP4 there. Memory ≈ bitrate × duration / 8 (10 MB for 10 s at 8 Mbps).
+- The last stage ('finalizing', 96–100 %) can take seconds on slow phones: the file is put together there, and
+  real-time recordings are converted to MP4. The picture is kept in Blobs, which browsers can move to disk; the
+  rendered sound of a long piece is the largest part in memory (about 23 MB per minute).

@@ -12,7 +12,7 @@ const platformerPlayer: SeedShortcut = {
   title: 'Platformer player (tight controls + pickup/stomp/hazard rules)',
   description: 'Adds a player with a polished platformer controller (coyote time, jump buffer, variable height, optional double/wall jump) and the standard rules by tag: coins/gems score with popups and sound, landing on an enemy stomps it with a bounce and shake, spikes/hazards hurt, hearts heal, goal/flag wins. Rebuilds itself on restart.',
   whenToUse: 'Any side-view platformer or jump-and-run level: create the game and level, then call this once to get a fun, juicy player. Tag your entities coin, gem, enemy, spike, heart, goal.',
-  tags: ['game', 'platformer', 'player', 'controller', 'jump', 'game-feel', 'mario-like'],
+  tags: ['game', 'platformer', 'player', 'controller', 'jump', 'game-feel', 'side-scroller'],
   params: js`
     game: an existing CV.game (default: creates one with title screens and 3 lives)
     title, subtitle, lives: title-screen text and lives when it creates the game (default 'Jump Quest', 3)

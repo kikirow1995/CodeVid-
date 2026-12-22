@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { coordOf, textAnchorOf } from './composer/coords';
 import { audioDuration } from './composer/media';
+import { makeTheme } from './composer/theme';
 import { normalizeMovie } from './composer/spec';
 import { MAX_AUTO_SCENE, frameScenes, layoutMovie, sceneWindow, walkEnd, type FrameScenes } from './composer/timeline';
 import { estimateSpeech } from './character/speech';
@@ -162,11 +163,20 @@ describe('positions', () => {
     expect(coordOf('50%', 'y', frame)).toBe(540);
     expect(coordOf('right', 'x', frame)).toBe(1440);
     expect(coordOf('Middle', 'y', frame)).toBe(540);
+    expect(coordOf('floor', 'y', frame)).toBe(972);
+    expect(coordOf('Ground', 'y', frame)).toBe(972);
     expect(coordOf('far', 'x', frame)).toBeUndefined();
     expect(coordOf(NaN, 'x', frame)).toBeUndefined();
     expect(coordOf({}, 'y', frame)).toBeUndefined();
     expect(textAnchorOf('left')).toBe('left');
     expect(textAnchorOf('center')).toBeUndefined();
+  });
+
+  it('stands characters above the captions', () => {
+    expect(makeTheme(undefined, 1920, 1080).floor).toBe(972);
+    expect(makeTheme(undefined, 1920, 1080, false, 880).floor).toBeLessThan(880);
+    // Portrait captions sit high, above the phone app's own buttons: the floor is higher still.
+    expect(makeTheme(undefined, 1080, 1920, false, 1500).floor).toBeCloseTo(1344);
   });
 
   it('keeps named y anchors inside a letterbox band', () => {

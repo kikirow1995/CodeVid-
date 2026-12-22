@@ -224,7 +224,7 @@ changes), not from `CV.start` setup — and never on every frame (it would resta
 ```js
 const s = CV.style.apply('cyberpunk', { fx: false });   // background, fonts, ease only
 CV.fx.use([...s.fx, { name: 'crt', curvature: 0.15 }]);
-CV.draw.text('NIGHT CITY', CV.current.cx, 300, { font: s.fonts.display, color: s.accent, size: 160 });
+CV.text.create('NIGHT CITY', { y: 300, font: s.fonts.display, color: s.accent, size: 160, effect: 'glitch' });
 ```
 
 **Retro game:** `CV.stage({ smoothing: false }); CV.style.apply('pixel-art');` — pixelate and dither

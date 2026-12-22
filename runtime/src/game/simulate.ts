@@ -1,7 +1,7 @@
 /**
  * k.services.simulateInput — deterministic "autopilot" used by headless checks so captured
  * frames show real gameplay: taps through the title, then plays according to the controllers in
- * use (runs and jumps over gaps/walls/enemies, flaps through pipe gaps, steers toward pickups,
+ * use (runs and jumps over gaps/walls/enemies, flies around obstacles, steers toward pickups,
  * fires), taps to retry after game over. Pieces without CV.game still get keys, taps and stick
  * motion. Everything derives from the clock and the (deterministic) game state.
  */
@@ -10,6 +10,9 @@ import type { InputSystem } from './input/input';
 import type { EntityImpl } from './entity';
 import type { GameImpl } from './game';
 import { Rand } from './util/rng';
+
+/** Tags of things worth collecting. */
+const PICKUP = /coin|gem|crystal|key|star|pickup/i;
 
 export class Autopilot {
   private readonly held = new Set<string>();
@@ -119,7 +122,7 @@ export class Autopilot {
     }
     if (kinds.has('platformer')) this.platformer(g, p, t, dt);
     else if (kinds.has('runner')) this.runner(g, p, t);
-    else if (kinds.has('flappy')) this.flappy(g, p, dt, size);
+    else if (kinds.has('flap')) this.flap(g, p, dt, size);
     else if (kinds.has('ship')) this.ship(g, p, dt);
     else if (kinds.has('topdown') || kinds.has('car')) this.topdown(g, p, dt);
     else this.generic(t, dt, size);
@@ -199,36 +202,42 @@ export class Autopilot {
     if (slide && p.onGround) this.want.add('ArrowDown');
   }
 
-  private flappy(g: GameImpl, p: EntityImpl, dt: number, size: { w: number; h: number }): void {
+  private flap(g: GameImpl, p: EntityImpl, dt: number, size: { w: number; h: number }): void {
     this.flapCool -= dt;
-    // next column of obstacles ahead → aim at the centre of its largest gap
-    let nx = Infinity;
-    const list = g.entities as EntityImpl[];
-    for (const e of list) {
-      if (e === p || e.destroyed || e.sensor) continue;
-      const right = e.x + (e.shape === 'circle' ? e.r : e.w / 2);
-      if (right > p.x - p.w / 2 && e.x < nx && e.h > p.h) nx = e.x;
+    const ph = p.shape === 'circle' ? p.r : p.h / 2;
+    let top = g.bounds.y;
+    let bottom = top + Math.min(g.bounds.h, size.h);
+    // What is ahead: floors and ceilings narrow the way, obstacles have to be passed.
+    const ahead: { x: number; top: number; bottom: number }[] = [];
+    let pickup: EntityImpl | null = null;
+    for (const e of g.entities as EntityImpl[]) {
+      if (e === p || e.destroyed) continue;
+      const hw = e.shape === 'circle' ? e.r : e.w / 2;
+      const hh = e.shape === 'circle' ? e.r : e.h / 2;
+      if (e.x + hw < p.x - p.w / 2 || e.x - hw > p.x + size.w * 0.6) continue;
+      if (PICKUP.test(e.tag)) {
+        if (e.x > p.x && (!pickup || e.x < pickup.x)) pickup = e;
+      } else if (e.sensor && !/enemy|spike|hazard/i.test(e.tag)) continue;
+      else if (hw > size.w * 0.3) {
+        if (e.y > p.y) bottom = Math.min(bottom, e.y - hh);
+        else top = Math.max(top, e.y + hh);
+      } else ahead.push({ x: e.x, top: e.y - hh, bottom: e.y + hh });
     }
-    let target = g.bounds.y + g.bounds.h / 2;
-    if (nx !== Infinity) {
-      const spans: [number, number][] = [];
-      for (const e of list) {
-        if (e === p || e.destroyed || e.sensor || Math.abs(e.x - nx) > 8) continue;
-        spans.push([e.y - e.h / 2, e.y + e.h / 2]);
+    // Go for the widest gap beside the nearest one (and those right behind it).
+    if (ahead.length) {
+      const x = Math.min(...ahead.map((o) => o.x));
+      const gaps: [number, number][] = [];
+      let from = top;
+      for (const o of ahead.filter((o) => o.x <= x + p.w).sort((a, b) => a.top - b.top)) {
+        gaps.push([from, o.top]);
+        from = Math.max(from, o.bottom);
       }
-      spans.sort((a, b) => a[0] - b[0]);
-      let best = -1, prev = g.bounds.y;
-      for (const [a, bb] of spans) {
-        if (a - prev > best) {
-          best = a - prev;
-          target = (a + prev) / 2;
-        }
-        prev = Math.max(prev, bb);
-      }
-      const end = g.bounds.y + Math.min(g.bounds.h, size.h);
-      if (end - prev > best) target = (end + prev) / 2;
+      gaps.push([from, bottom]);
+      [top, bottom] = gaps.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
     }
-    if (p.y > target + p.h * 0.25 && p.vy > -150 && this.flapCool <= 0) {
+    const room = Math.min(ph * 1.6, (bottom - top) / 2);
+    const target = Math.max(top + room, Math.min(bottom - room, pickup ? pickup.y : (top + bottom) / 2));
+    if (p.y > target + ph * 0.5 && p.vy > -150 && this.flapCool <= 0) {
       this.want.add('Space');
       this.flapCool = 0.16;
     }
@@ -246,9 +255,9 @@ export class Autopilot {
       this.repath = 0.6;
       let best: { x: number; y: number } | null = null, bd = Infinity;
       for (const e of g.entities as EntityImpl[]) {
-        const tag = e.tag.toLowerCase();
-        if (e === p || e.destroyed || !(tag.includes('coin') || tag.includes('gem') || tag.includes('key') || tag.includes('star') || tag.includes('pickup') || tag.includes('exit') || tag.includes('goal'))) continue;
-        const d = Math.hypot(e.x - p.x, e.y - p.y) * (tag.includes('exit') || tag.includes('goal') ? 3 : 1);
+        const exit = /exit|goal/i.test(e.tag);
+        if (e === p || e.destroyed || !(exit || PICKUP.test(e.tag))) continue;
+        const d = Math.hypot(e.x - p.x, e.y - p.y) * (exit ? 3 : 1);
         if (d < bd) {
           bd = d;
           best = e;
@@ -284,24 +293,25 @@ export class Autopilot {
   }
 
   private ship(g: GameImpl, p: EntityImpl, dt: number): void {
-    let best: EntityImpl | null = null, bd = Infinity;
+    let foe: EntityImpl | null = null, fd = Infinity;
+    let prize: EntityImpl | null = null, pd = Infinity;
     for (const e of g.entities as EntityImpl[]) {
-      if (e === p || e.destroyed || e.phys.bullet || e.tag.toLowerCase().includes('bullet')) continue;
+      if (e === p || e.destroyed || e.static || e.phys.bullet || e.tag.toLowerCase().includes('bullet')) continue;
       const d = Math.hypot(e.x - p.x, e.y - p.y);
-      if (d < bd) {
-        bd = d;
-        best = e;
-      }
+      if (PICKUP.test(e.tag)) {
+        if (d < pd) [pd, prize] = [d, e];
+      } else if (d < fd) [fd, foe] = [d, e];
     }
     this.angle += (this.rnd.next() - 0.5) * dt * 3;
     let ax = Math.cos(this.angle), ay = Math.sin(this.angle);
-    const fleeing = !!best && bd < Math.max(best.w, best.h) * 0.9 + 160;
-    if (best) {
-      const dx = (best.x - p.x) / bd, dy = (best.y - p.y) / bd;
-      ax = fleeing ? -dx : dx;
-      ay = fleeing ? -dy : dy;
+    const fleeing = !!foe && fd < Math.max(foe.w, foe.h) * 0.9 + 160;
+    const goal = fleeing ? foe : prize && pd < fd ? prize : foe;
+    if (goal) {
+      const d = (goal === prize ? pd : fd) || 1;
+      ax = ((goal.x - p.x) / d) * (fleeing ? -1 : 1);
+      ay = ((goal.y - p.y) / d) * (fleeing ? -1 : 1);
     }
-    const m = fleeing ? 0.9 : 0.55;
+    const m = fleeing || goal === prize ? 0.9 : 0.55;
     this.input.sim.x = ax * m;
     this.input.sim.y = ay * m;
   }

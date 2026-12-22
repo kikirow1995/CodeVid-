@@ -228,20 +228,28 @@ export class Driver implements FrameDriver {
     return fired;
   }
 
+  /** Pipeline steps 5–8 are running. */
+  drawing = false;
+
   /** Pipeline steps 5–8. */
   private render(dt: number, userFrames: boolean): void {
     const { clock, phases } = this.host;
     const t = clock.time;
     const stage = this.host.stage();
-    if (stage) {
-      stage.beginFrame();
-      phases.draw.run(stage.ctx, t, dt, stage.resetCtx, this.onError);
-    }
-    if (userFrames) this.runUserFrames();
-    if (stage) {
-      phases.post.run(stage.ctx, t, dt, stage.resetCtx, this.onError);
-      stage.present(t, dt);
-      phases.overlay.run(stage.displayCtx, t, dt, stage.resetCtx, this.onError);
+    this.drawing = true;
+    try {
+      if (stage) {
+        stage.beginFrame();
+        phases.draw.run(stage.ctx, t, dt, stage.resetCtx, this.onError);
+      }
+      if (userFrames) this.runUserFrames();
+      if (stage) {
+        phases.post.run(stage.ctx, t, dt, stage.resetCtx, this.onError);
+        stage.present(t, dt);
+        phases.overlay.run(stage.displayCtx, t, dt, stage.resetCtx, this.onError);
+      }
+    } finally {
+      this.drawing = false;
     }
   }
 

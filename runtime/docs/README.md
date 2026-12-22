@@ -18,8 +18,10 @@ text, particles, camera, scenes, captions), **fx** (looks, styles, transitions),
 - Plain text files: `main.js` (a whole piece can be just this), optional extra `.js` files, `style.css`,
   `index.html` (body markup only — the page is built around it; head `<style>`/`<link>`/CDN scripts kept).
 - JS files are **classic scripts sharing one global scope**, run alphabetically with `main.js` last. No
-  `import`/`export`; top-level `const`/`let` names must be unique across files (wrap helpers in an object).
-  `CV` exists before your first line runs. `.md`/`.txt`/`.json` files are kept but not loaded.
+  `import`/`export`; top-level `const`/`let` names must be unique across files (wrap helpers in an object)
+  and can't be the browser's own `top`, `location`, `document` or `window`. `CV` exists before your first line.
+- `.json`, `.txt`, `.glsl` and `.svg` files are data, loaded by name: `await CV.load.json('levels.json')`,
+  `CV.load.text('script.txt')`, `CV.draw.image('logo.svg', …)`. `.md` files are notes the piece never sees.
 - Assets (images, audio, video, generated speech) are used **by file name**: `CV.draw.image('hero.png', …)`,
   `CV.load.image('hero.png')`, `CV.audio.play('theme.mp3')`, `CV.voice.say(text, { asset: 'line-1.mp3' })`,
   `background: { image: 'forest.jpg' }` in a movie. Names match loosely (`'hero'` finds `images/Hero.PNG`).
@@ -30,10 +32,10 @@ text, particles, camera, scenes, captions), **fx** (looks, styles, transitions),
 ## Golden rules
 
 1. **Clock time only.** Animate from the `t`/`dt` your handlers receive, `CV.clock.time`, timelines and
-   `CV.after`/`CV.every` — never `setTimeout`/`setInterval` (real time: breaks pause, seek and export).
-   `requestAnimationFrame`, `performance.now()` and `Date.now()` are virtualized and safe.
-2. **Seeded randomness only:** `CV.random`, `CV.rng('name')`. Never `Math.random()` — an export is a fresh
-   run and must match the preview.
+   `CV.after`/`CV.every`. `setTimeout`/`setInterval` keep running while the piece is paused and don't fire
+   again when it loops. `requestAnimationFrame`, `performance.now()` and `Date.now()` follow the clock.
+2. **Seeded randomness:** `CV.random`, or `CV.rng('name')` for a part that should stay as it is when other code
+   changes. `Math.random()` is seeded too, but one more call anywhere reshuffles everything after it.
 3. **Design units.** `CV.stage({ aspect })` fixes the coordinate space: 16:9 → 1920×1080, 9:16 → 1080×1920,
    1:1 → 1080×1080, 4:5 → 1080×1350, 21:9 → 2520×1080 (y down). Lay out from `stage.width/height/cx/cy`,
    never `canvas.width`/`innerWidth`. `CV.stage()` with no aspect uses the project's aspect. Keep text and
@@ -437,6 +439,7 @@ CV.audio.music({ mood: 'calm', genre: 'piano', duration: 9 });
 
 - Full-screen `CV.draw.sky`/`rect` in `CV.onDraw` at the default order paints **over** world-layer nodes and
   sprites (warns): give it a negative order (`-1500`) or use a background-layer node.
+- `CV.draw.*` paints one frame: call it in `CV.onDraw` or a node. At top level the next frame wipes it (warns).
 - Creating texts, shapes or emitters **inside** `CV.onDraw`/`CV.onUpdate` makes a new node every frame.
   Create once; for per-frame text use `CV.draw.text(str, x, y, style)`.
 - `at`/`out` are absolute clock seconds. In scene `enter()` or callbacks use `CV.clock.time + delay`.

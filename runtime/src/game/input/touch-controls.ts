@@ -136,7 +136,7 @@ export class TouchControls {
         stick = 'joystick';
         buttons = kinds.has('ship') && !queried.includes('fire') ? ['fire', ...queried] : queried;
         if (kinds.has('ship') && !this.input.codesFor('fire').length) buttons = queried;
-      } else if (kinds.has('runner') || kinds.has('flappy')) {
+      } else if (kinds.has('runner') || kinds.has('flap')) {
         stick = 'none';
         buttons = extra; // tap anywhere does the jump/flap
       } else {

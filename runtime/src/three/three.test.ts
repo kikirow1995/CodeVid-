@@ -14,10 +14,12 @@ import {
   Object3D,
   PerspectiveCamera,
   Scene,
+  Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import type { Kernel } from '../kernel';
+import type { Kernel, StageInternal } from '../kernel';
 import { CameraRig } from './camera-moves';
+import { createControls } from './controls';
 import { CH, CHANNELS, newPose, poseDance, poseIdle, poseJump, poseSit, poseTalk, poseWalk, poseWave } from './character-poses';
 import { PROPORTIONS } from './character-rig';
 import type { WorldCtx } from './context';
@@ -46,6 +48,34 @@ function collectWarn(): { warn: WarnFn; messages: string[] } {
 function fakeKernel(): Kernel & { clock: { time: number } } {
   return { clock: { time: 0 }, cv: {}, boot: { seed: 1 } } as unknown as Kernel & { clock: { time: number } };
 }
+
+describe('controls', () => {
+  it('move to the canvas on top when effects are switched on', () => {
+    for (const mode of ['orbit', 'fly', 'firstPerson'] as const) {
+      const [canvas, effects] = [document.createElement('canvas'), document.createElement('canvas')];
+      document.body.append(canvas, effects);
+      let grabs = 0;
+      const host = { camera: new PerspectiveCamera(), cameraMove: { stopAll: () => void grabs++, target: new Vector3(), busy: false }, terrainInfo: null };
+      const stage = { display: canvas } as unknown as StageInternal;
+      const controls = createControls(host, stage, mode);
+      const press = (el: HTMLElement): number => {
+        const before = grabs;
+        const at = { pointerId: 1, pointerType: 'mouse', button: 0, bubbles: true, clientX: 5, clientY: 5 };
+        el.dispatchEvent(new PointerEvent('pointerdown', at));
+        el.dispatchEvent(new PointerEvent('pointerup', at));
+        return grabs - before;
+      };
+      controls.update(1 / 60);
+      expect(press(canvas), mode).toBe(1);
+      (stage as { display: HTMLCanvasElement }).display = effects;
+      controls.update(1 / 60);
+      expect(press(effects), mode).toBe(1);
+      expect(press(canvas), mode).toBe(0);
+      controls.dispose();
+      expect(press(effects), mode).toBe(0);
+    }
+  });
+});
 
 describe('util', () => {
   it('parses colours in every accepted form and warns once on garbage', () => {

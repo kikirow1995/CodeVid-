@@ -65,6 +65,8 @@ block; `'top'`, `'bottom'`, `'alphabetic'`), `maxWidth` (wraps), `lineHeight=1.2
 (design units), `uppercase`, `stroke {color, width}` (drawn under the fill), `shadow` (blur 12, y 4),
 `glow` (blur 24), `alpha`.
 Measurements are cached per string+style; fonts that finish loading re-measure automatically.
+Hebrew and Arabic run right to left (`align: 'left'` is still the left edge). Scripts with joined letters
+(Arabic, Hindi, Thai…) ignore `letterSpacing`, and kinetic effects move them by the word.
 
 ## CV.fonts
 
@@ -273,10 +275,10 @@ CV.tween(logo, { trim: 1 }, { duration: 2, ease: 'inOutCubic' });
 
 **Campfire with smoke and embers, camera push-in**
 ```js
-CV.particles('smoke', { x: 960, y: 820 });
-CV.particles('fire', { x: 960, y: 900 });
-CV.particles('embers');
-CV.tween(CV.camera, { zoom: 1.3 }, { duration: 6, ease: 'inOutSine' });   // affects world-layer nodes only
+CV.particles('smoke', { x: 960, y: 820, layer: 'world' });   // the camera moves the world layer only
+CV.particles('fire', { x: 960, y: 900, layer: 'world' });
+CV.particles('embers');                                       // ambient: fills the screen, stays put
+CV.tween(CV.camera, { zoom: 1.3 }, { duration: 6, ease: 'inOutSine' });
 ```
 
 **Impact: burst + shake**

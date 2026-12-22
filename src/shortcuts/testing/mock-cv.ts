@@ -444,7 +444,7 @@ export function createMockCV(opts: { aspect?: string; three?: boolean; assets?: 
     swipe: null, tap: false, joystick() {}, buttons() {}, bind() {}, vibrate() {}, touch: false,
   };
   const ctl = () => () => undefined;
-  const controllers = { platformer: ctl, topdown: ctl, runner: ctl, flappy: ctl, car: ctl, ship: ctl };
+  const controllers = { platformer: ctl, topdown: ctl, runner: ctl, flap: ctl, flappy: ctl, car: ctl, ship: ctl };
   const ai = { patrol: ctl, chase: ctl, flee: ctl, wander: ctl, walker: ctl, shooter: ctl, fsm: (initial: string) => ({ state: initial, go() {}, update() {} }) };
   const hud = { text: (id: string, s: unknown) => { if (typeof s !== 'string' && typeof s !== 'number') problem('hud.text: text must be a string'); }, bar: (id: string, v: number, m: number) => nums('hud.bar', [v, m]), message() {}, popup: (s: string, x: number, y: number) => nums('hud.popup', [x, y]), remove() {}, clear() {} };
   const SPRITES = new Set(['hero', 'knight', 'wizard', 'robot', 'slime', 'bat', 'ghost', 'skeleton', 'zombie', 'coin', 'gem', 'heart', 'key', 'chest', 'potion', 'sword', 'star', 'tree', 'rock', 'bush', 'flower', 'door', 'crate', 'spike', 'flag', 'ship', 'ufo', 'asteroid', 'bullet', 'missile', 'car', 'bird', 'fish', 'cloud', 'mushroom', 'cat', 'dog']);

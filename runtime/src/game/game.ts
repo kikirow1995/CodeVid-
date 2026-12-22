@@ -39,7 +39,7 @@ interface Listener {
 
 type GameEvent = 'over' | 'win' | 'restart' | 'pause' | 'resume' | 'score' | 'start';
 const GAME_EVENTS = new Set<string>(['over', 'win', 'restart', 'pause', 'resume', 'score', 'start']);
-const GRAVITY_KINDS = ['platformer', 'runner', 'flappy'];
+const GRAVITY_KINDS = ['platformer', 'runner', 'flap'];
 const MAX_STEPS = 8;
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -96,7 +96,8 @@ export class GameImpl implements Game, EntityHost {
   private pausedFlag = false;
   private pausedAt = 0;
   private scoreV = 0;
-  private livesV: number;
+  /** Null until something changes it: the default depends on the controller in use. */
+  private livesV: number | null = null;
   private readonly livesOpt: number | undefined;
   state: Record<string, unknown> = {};
   private boundsOverride: Rect | null = null;
@@ -178,7 +179,6 @@ export class GameImpl implements Game, EntityHost {
       winText: typeof so.winText === 'string' ? so.winText : 'You Win!',
     };
     this.livesOpt = opts.lives === undefined ? undefined : Math.round(numW(warn, 'lives', opts.lives, 3, 0, 99));
-    this.livesV = this.livesOpt ?? 3;
     this.hudOn = opts.hud === undefined ? true : !!opts.hud;
     this.sfxOn = opts.sfx === undefined ? true : !!opts.sfx;
     this.phase = this.screensOn ? 'title' : 'playing';
@@ -243,7 +243,7 @@ export class GameImpl implements Game, EntityHost {
   }
 
   get lives(): number {
-    return this.livesV;
+    return this.livesV ?? this.initialLives();
   }
   set lives(v: number) {
     const n = num(v, NaN);
@@ -453,6 +453,7 @@ export class GameImpl implements Game, EntityHost {
     }
     this.restarting = true;
     const listened = (this.events.get('restart')?.length ?? 0) > 0;
+    const lives = retry ? this.lives : this.initialLives();
     try {
       this.effects.clear();
       this.hud.clearTransient();
@@ -460,7 +461,7 @@ export class GameImpl implements Game, EntityHost {
       if (!retry) {
         this.scoreV = 0;
         this.scoreChangedAt = -10;
-        this.livesV = this.initialLives();
+        this.livesV = null;
       }
       this.pausedFlag = false;
       this.acc = 0;
@@ -489,7 +490,7 @@ export class GameImpl implements Game, EntityHost {
         this.kindsCache = null;
         this.snap = null;
         this.flushRemovals();
-        this.emit('restart', { retry, lives: this.livesV });
+        this.emit('restart', { retry, lives });
       } else this.revive();
     } finally {
       this.restarting = false;
@@ -574,7 +575,7 @@ export class GameImpl implements Game, EntityHost {
     } else if (reason === 'hit' && e.phys.bullet) {
       this.effects.burst(e.x, e.y, { kind: 'spark', color: e.color, count: 7 });
     }
-    const livesBefore = this.livesV;
+    const livesBefore = (this.livesV = this.lives);
     e.emit('destroy', null, { reason });
     if (isPlayerTag(e.tag) && this.phase === 'playing' && !this.restarting && !this.pendingDeath) {
       this.pendingDeath = { lives: livesBefore };
@@ -592,7 +593,7 @@ export class GameImpl implements Game, EntityHost {
     if (!pd) return;
     this.pendingDeath = null;
     if (this.phase !== 'playing' || this.player) return;
-    if (this.livesV === pd.lives) this.livesV = Math.max(0, this.livesV - 1);
+    if (this.lives === pd.lives) this.livesV = Math.max(0, pd.lives - 1);
     this.deathTimer = 1.1;
     const at = this.deathAt;
     if (at) {
@@ -657,7 +658,7 @@ export class GameImpl implements Game, EntityHost {
   }
 
   private initialLives(): number {
-    return this.livesOpt ?? (this.hasKind(['flappy', 'runner']) ? 1 : 3);
+    return this.livesOpt ?? (this.hasKind(['flap', 'runner']) ? 1 : 3);
   }
 
   // ───────────────────────── frame & step ─────────────────────────
@@ -780,9 +781,9 @@ export class GameImpl implements Game, EntityHost {
   private resolveDeath(): void {
     this.deathTimer = -1;
     if (this.phase !== 'playing' || this.player) return;
-    if (this.livesV > 0) {
+    if (this.lives > 0) {
       this.reset(true);
-      const n = this.livesV;
+      const n = this.lives;
       this.hud.api.message(n === 1 ? 'Last life!' : `${n} lives left`, 1.3);
     } else this.over();
   }
@@ -790,7 +791,6 @@ export class GameImpl implements Game, EntityHost {
   private beginPlay(): void {
     this.phase = 'playing';
     this.phaseAt = this.mod.time;
-    this.livesV = this.initialLives();
     if (this.sfxOn) this.mod.sfx('select', { volume: 0.4 });
     this.emit('start');
     this.input.controls.refresh();
@@ -823,7 +823,7 @@ export class GameImpl implements Game, EntityHost {
     }
   }
 
-  /** Runner / scrolling flappy: endless world to the right, horizontal camera follow. */
+  /** Runner / flap with a speed: endless world to the right, horizontal camera follow. */
   sideScroll(e: EntityImpl, lead: number): void {
     if (!this.boundsOverride) this.endless = true;
     this.scrollFollow = { e, lead };
@@ -942,9 +942,9 @@ export class GameImpl implements Game, EntityHost {
     s.score = this.scoreV;
     s.best = Math.max(this.best, this.scoreV);
     s.newBest = this.newBest;
-    s.lives = this.livesV;
-    s.maxLives = Math.max(this.initialLives(), this.livesV);
-    s.showLives = this.initialLives() > 1 || this.livesV > 1;
+    s.lives = this.lives;
+    s.maxLives = Math.max(this.initialLives(), s.lives);
+    s.showLives = s.maxLives > 1;
     s.hud = this.hudOn && this.hud.userCount === 0;
     s.title = this.texts.title;
     s.subtitle = this.texts.subtitle;
@@ -963,7 +963,7 @@ export class GameImpl implements Game, EntityHost {
     const fire = (this.optButtons ?? []).includes('fire') || this.input.queried.has('fire');
     if (k.has('platformer')) return touch ? 'Hold ◀ ▶ to run · tap the button to jump' : 'Arrows / WASD to move · Space to jump';
     if (k.has('runner')) return touch ? 'Tap to jump · swipe down to slide' : 'Space / ↑ to jump · ↓ to slide';
-    if (k.has('flappy')) return touch ? 'Tap to flap' : 'Space or click to flap';
+    if (k.has('flap')) return touch ? 'Tap to rise' : 'Space or click to rise';
     if (k.has('ship')) return touch ? 'Drag to steer and thrust · tap fire' : '← → turn · ↑ thrust · X fire';
     if (k.has('car')) return touch ? 'Drag where you want to drive' : '↑ gas · ↓ brake · ← → steer';
     if (k.has('topdown')) return touch ? 'Drag on the left to move' + (fire ? ' · tap fire' : '') : 'Arrows / WASD to move' + (fire ? ' · X to fire' : '');

@@ -218,9 +218,9 @@ function scanHabits(ast: Node, unit: ScriptUnit, issues: ScriptIssue[]): void {
     if (node.type !== 'CallExpression') return;
     const callee = node.callee as Node;
     const name = calleeName(callee);
-    if (name === 'Math.random') report('random', node, 'Math.random() is not seeded: use CV.random or CV.rng(seed) so seeking, headless checks and export give the same frames.');
-    else if (name === 'setTimeout' || name === 'window.setTimeout') report('timeout', node, 'setTimeout runs in real time and ignores pause/seek/export: use CV.after(seconds, fn).');
-    else if (name === 'setInterval' || name === 'window.setInterval') report('interval', node, 'setInterval runs in real time and ignores pause/seek/export: use CV.every(seconds, fn) or an update handler.');
+    if (name === 'Math.random') report('random', node, 'Math.random() shares one stream of numbers with all other code, so a small edit reshuffles everything: use CV.random, or CV.rng(seed) for a part that should stay as it is.');
+    else if (name === 'setTimeout' || name === 'window.setTimeout') report('timeout', node, "setTimeout keeps running while the piece is paused and doesn't fire again when it loops: use CV.after(seconds, fn).");
+    else if (name === 'setInterval' || name === 'window.setInterval') report('interval', node, 'setInterval keeps running while the piece is paused and drifts from it when it loops: use CV.every(seconds, fn) or an update handler.');
   });
 }
 

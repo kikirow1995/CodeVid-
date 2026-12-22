@@ -66,6 +66,9 @@ export class CoreKernel implements Kernel {
   readonly startSeq: StartSequence;
   readonly services: KernelServices = {};
   readonly uses: PreviewUsage = { three: false, audio: false, game: false, movie: false, fx: [], stage: false, extraCanvases: 0 };
+  get drawing(): boolean {
+    return this.driver.drawing;
+  }
   readonly fontsFailed: string[] = [];
   readonly started: Promise<void>;
   readonly yieldNow = createYield();

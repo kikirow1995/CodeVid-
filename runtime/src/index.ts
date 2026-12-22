@@ -4,6 +4,7 @@
  */
 import { createKernel } from './core/kernel-impl';
 import { readBoot } from './core/boot';
+import { installPolyfills } from './core/polyfills';
 import { installGfx } from './gfx';
 import { installFx } from './fx';
 import { installAudio } from './audio';
@@ -12,6 +13,7 @@ import { installMovie } from './movie';
 import { installRecorder } from './recorder';
 import type { Kernel } from './kernel';
 
+installPolyfills();
 const k = createKernel(readBoot());
 window.__CV_KERNEL__ = k;
 

@@ -16,7 +16,7 @@ const platformerGame: SeedShortcut = {
   kind: 'template',
   title: 'Platformer game (generated level, coins, enemies, flag)',
   description: 'A complete side-scrolling platformer: title and game-over screens, a generated level (same seed = same level), a juicy hero (coyote time, jump buffer, double jump), coins, stompable slimes, spikes, a heart, a goal flag, 3 lives, a parallax backdrop in three themes, chiptune music and sound effects, touch controls on phones.',
-  whenToUse: 'Any jump-and-run or platform game, Mario-like levels, kids\' games, playable greetings, game prototypes.',
+  whenToUse: 'Any jump-and-run or platform game, side-scrolling levels, kids\' games, playable greetings, game prototypes.',
   tags: ['game', 'platformer', 'jump', 'level', 'coins', 'playable', 'starter'],
   content: md`
     # Platformer game

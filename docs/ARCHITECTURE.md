@@ -162,14 +162,14 @@ assets (`AssetMeta` + blobs in storage). The preview (`src/preview`) assembles o
    `//# sourceURL=<path>` so errors point at the right file and line.
 4. JS files are **classic scripts sharing one global scope** (no `import`/`export`; top-level `const`/`let`
    names must be unique across files — wrap modules in an IIFE or attach to a namespace object). `window.CV`
-   exists before any project script runs. Other text files (`.md`, `.txt`, `.json`) are kept but not loaded
-   — put data in `.js` files.
+   exists before any project script runs. `.json`, `.txt`, `.glsl` and `.svg` files are handed to the piece like
+   assets (`CV.load.json('levels.json')`, `CV.draw.image('logo.svg')`); `.md` files are notes and stay in the app.
 5. **Assets** are delivered to the frame in `boot.assets` and accessed by name: `CV.asset('hero.png')` (blob URL),
    `CV.load.*`, `CV.audio.play('music.mp3')`, `CV.draw.image('hero.png', …)`, `{type:'image', asset:'hero.png'}` in
    movie specs, `CV.voice.say(text, {asset:'line-1.mp3'})`.
 6. All animation must use CV time (handlers' `t`/`dt`, `CV.clock`); randomness from `CV.random`/`CV.rng`.
-   `setTimeout` is real time — use `CV.after`/`CV.every`. Then pausing, seeking, headless QA and frame-exact
-   video export all work.
+   `setTimeout` ignores pause and loops in the live preview — use `CV.after`/`CV.every`. Then pausing, seeking,
+   headless QA and frame-exact video export all work.
 7. **Standalone export** (`exportHtml`): one self-contained HTML file (runtime, CV.lib code, project files and
    every ready asset as base64). With no parent window the runtime posts no bridge messages and shows its own
    "Tap for sound" pill when audio is locked.

@@ -106,7 +106,7 @@ export const STYLE_SEEDS: SeedShortcut[] = [
       "style",
       "3d",
       "animated",
-      "pixar-like",
+      "3d-cartoon",
       "characters",
       "family"
     ],

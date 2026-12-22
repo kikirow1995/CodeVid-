@@ -20,7 +20,9 @@ import { breakpoints, effectiveEnd, fadeAt, pushPoint, sourcePos, stepAt, volume
 import { Prng } from './rng';
 import { SFX, SFX_NAMES, resolveSfx, sfxDuration, sfxParams } from './sfx';
 import { ClockSync, LEAD } from './sync';
+import type { AudioEngine } from './engine';
 import { resolveName } from './util';
+import { createVoiceApi } from './voice';
 
 const base = { id: 1, bus: 'sfx' as const, start: 1, from: 1, setup: true, vol: 1, volPts: [], fadeIn: 0, stopT: Infinity, stopFade: 0, long: false };
 
@@ -338,6 +340,35 @@ describe('analyser estimates', () => {
     expect(hb[7]).toBeGreaterThan(hb[0]);
     expect(bb[0]).toBeGreaterThan(bb[7]);
     expect(hat.bands(0)).toHaveLength(1);
+  });
+});
+
+describe('spoken lines', () => {
+  const setup = () => {
+    const k = { mode: 'headless', clock: { time: 0 }, uses: {}, cv: {}, services: {}, boot: {}, hold: () => undefined, reportError: (e: unknown) => { throw e; } } as unknown as Kernel;
+    const captions: [string, number, number][] = [];
+    (k.services as { captions: unknown }).captions = { add: (...cue: [string, number, number]) => captions.push(cue) };
+    const core = new AudioCore(k, () => undefined);
+    const engine = { k, core, warn: () => undefined, liveMode: false, assets: { get: () => undefined }, addClient: () => undefined } as unknown as AudioEngine;
+    return { core, captions, voice: createVoiceApi(engine) };
+  };
+  const text = 'This line is much longer than the scene that it belongs to.';
+
+  it('end where they are cut, with their caption and the ducking', () => {
+    const { core, captions, voice } = setup();
+    const whole = voice.say(text, { at: 1 });
+    const cut = voice.say(text, { at: 10, until: 11.5 });
+    expect(whole.duration).toBeGreaterThan(3);
+    expect(cut.duration).toBeCloseTo(1.5);
+    expect(captions[1]).toEqual([text, 10, 11.5]);
+    expect(core.ducks.filter((d) => d.start > 9).map((d) => d.end)).toEqual([11.5, 11.5]);
+    expect(effectiveEnd(core.log[1])).toBe(11.5);
+  });
+
+  it('queue behind the cut, not behind the whole line', () => {
+    const { voice } = setup();
+    voice.say(text, { at: 0, until: 1 });
+    expect(voice.say('Next.').start).toBeCloseTo(1.2);
   });
 });
 

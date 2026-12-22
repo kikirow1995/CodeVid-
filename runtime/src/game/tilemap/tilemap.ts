@@ -222,7 +222,7 @@ export class TilemapImpl implements Tilemap, TileGrid, ChunkSource {
     const h = this.host;
     if (h) {
       const k = h.kinds();
-      if (k.has('platformer') || k.has('runner') || k.has('flappy')) return 'side';
+      if (k.has('platformer') || k.has('runner') || k.has('flap')) return 'side';
       if (k.has('topdown') || k.has('car') || k.has('ship')) return 'top';
       return h.gravity > 0 ? 'side' : 'top';
     }

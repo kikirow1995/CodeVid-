@@ -46,11 +46,20 @@ export class Draw implements DrawApi {
 
   constructor(private readonly d: DrawDeps) {}
 
+  /** What to paint on. A picture painted between frames is wiped before anyone sees it: say so. */
+  private target(name: string): CanvasRenderingContext2D {
+    const { gfx } = this.d;
+    if (!gfx.rendering && gfx.k.drawing === false && gfx.k.stage().autoClear) {
+      gfx.warn('draw:outside', `CV.draw.${name}() outside of drawing is wiped by the next frame — call it every frame in CV.onDraw((ctx, t) => …), or make something that stays with CV.text.create or CV.shape`);
+    }
+    return gfx.target();
+  }
+
   private shape(name: string, style: ShapeStyle | undefined, kind: PaintKind, build: (ctx: CanvasRenderingContext2D) => void, path?: Path2D | null): void {
     const { gfx } = this.d;
     let ctx: CanvasRenderingContext2D;
     try {
-      ctx = gfx.target();
+      ctx = this.target(name);
     } catch (e) {
       gfx.report('draw:' + name, e);
       return;
@@ -178,7 +187,7 @@ export class Draw implements DrawApi {
     const { gfx } = this.d;
     try {
       const l = layoutText(this.d, str, style);
-      const ctx = gfx.target();
+      const ctx = this.target('text');
       // Default colour: the applied CV.style's ink (dark on light styles), else white.
       drawTextBlock(ctx, this.d.text, l, num(x, 0), num(y, 0), style?.align || 'left', style?.baseline || 'middle', resolvePaint(style, gfx.style()?.ink ?? '#ffffff'), num(style?.alpha, 1));
       return { width: l.width, height: l.height, lines: l.lines as string[] };
@@ -207,7 +216,7 @@ export class Draw implements DrawApi {
     const center = o.anchor === 'center';
     const left = center ? num(x, 0) - W / 2 : num(x, 0);
     const top = center ? num(y, 0) - H / 2 : num(y, 0);
-    const ctx = gfx.target();
+    const ctx = this.target('image');
     const st = gfx.k.currentStage;
     if (st && !(num(o.alpha, 1) < 1) && left <= 0 && top <= 0 && left + W >= st.width && top + H >= st.height) this.checkOverpaint('CV.draw.image', ctx);
     ctx.save();
@@ -255,7 +264,7 @@ export class Draw implements DrawApi {
   }
 
   sky(stops: Color[]): void {
-    const ctx = this.d.gfx.target();
+    const ctx = this.target('sky');
     this.checkOverpaint('CV.draw.sky', ctx);
     try {
       this.d.backdrops.sky(ctx, stops);
@@ -266,7 +275,7 @@ export class Draw implements DrawApi {
 
   vignette(strength?: number, color?: Color): void {
     try {
-      this.d.backdrops.vignette(this.d.gfx.target(), strength, color);
+      this.d.backdrops.vignette(this.target('vignette'), strength, color);
     } catch (e) {
       this.d.gfx.report('draw:vignette', e);
     }
@@ -274,7 +283,7 @@ export class Draw implements DrawApi {
 
   grain(amount?: number): void {
     try {
-      this.d.backdrops.grain(this.d.gfx.target(), amount);
+      this.d.backdrops.grain(this.target('grain'), amount);
     } catch (e) {
       this.d.gfx.report('draw:grain', e);
     }
@@ -283,7 +292,7 @@ export class Draw implements DrawApi {
   with(opts: WithOpts, fn: (ctx: CanvasRenderingContext2D) => void): void {
     const { gfx } = this.d;
     if (typeof fn !== 'function') return;
-    const ctx = gfx.target();
+    const ctx = this.target('with');
     const o = opts || {};
     ctx.save();
     try {

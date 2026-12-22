@@ -48,14 +48,14 @@ Creating a second game replaces the first (warning). Sets `k.uses.game`.
 
 | Option | Default | Notes |
 |---|---|---|
-| `gravity` | auto | 2400 u/s² if a platformer/runner/flappy controller is used, else 0. Settable later. |
+| `gravity` | auto | 2400 u/s² if a platformer/runner/flap controller is used, else 0. Settable later. |
 | `fixedStep` | `1/120` | Clamped 1/480…1/15. |
 | `bounds` | auto | `{x,y,w,h}`. Auto = tilemap size › endless strip (runner) › stage (1920×1080 design). |
 | `touchControls` | `'auto'` | `'auto' \| 'joystick' \| 'dpad' \| 'buttons' \| 'none'` (see CV.input). |
 | `buttons` | — | Touch buttons to show, e.g. `['jump','fire']` (max 4). |
 | `pixelArt` | style is `'pixel-art'` | Nearest-neighbour sprites + stepped tile corners. |
 | `screens` | `true` | `false` = start playing at once, no screens. Object: `{ title, subtitle, overText:'Game Over', winText:'You Win!' }`. Title defaults to the boot title or 'Ready?'. |
-| `lives` | 3 (flappy/runner: 1) | 0…99. |
+| `lives` | 3 (flap/runner: 1) | 0…99. |
 | `hud` | `true` | `false` hides the automatic score/lives/health HUD. |
 | `sfx` | `true` | `false` mutes built-in sounds (jump, land, hurt, pop, death, select, success, fail). |
 
@@ -184,7 +184,7 @@ press is seen by exactly one fixed step (never lost on 0-step frames, never doub
 
 **Touch controls** (`touchControls:'auto'`, touch devices only, hidden on screens): platformer →
 ◀ ▶ arrows + jump (+ queried actions); top-down/car/ship → floating joystick (+ fire for ship or
-when `fire` is queried); runner/flappy → no buttons, tap anywhere (swipe down = slide); others →
+when `fire` is queried); runner/flap → no buttons, tap anywhere (swipe down = slide); others →
 joystick if an axis/direction is read, plus buttons for actions you query. Explicit modes
 (`'joystick'`, `'dpad'`, `'buttons'`) show on every device. Buttons: max 4, thumb-sized, multitouch.
 
@@ -198,7 +198,7 @@ levels stay beatable. Options are read every step (mutate them live).
 | `platformer` | `speed 8.2u`, `accel speed×9` (×1.7 when turning), `airControl 0.65`, `jump √(2g·3.8u)` (≈3.8 tiles), `coyote 0.1`, `buffer 0.12`, `variableJump true` (release cuts to 42 %), `doubleJump false`, `wallJump false` (+ wall slide), `squash true`; faster falling, max fall ≈ 1.35×jump; down = drop through one-way tiles; dust + jump/land sounds. |
 | `topdown` | `speed 6.6u`, `accel speed×9`, `friction speed×11`, `faceMovement false` (true = rotate to heading). 8-way + analog. |
 | `runner` | Auto-runs right: `speed 9.5u`, `accelerate 0.12u`/s, `jump √(2g·3.4u)`, `doubleJump false`; jump = Space/↑/tap/swipe up, slide = ↓/swipe down (body shrinks to 55 %). Makes the world an endless strip with a leading camera and auto-cleanup behind it. |
-| `flappy` | `flap 820`, `maxFall 1000`, `speed 0` (> 0 = auto-scroll right with a following camera); flap = jump/up/tap; tilts with velocity. |
+| `flap` | One-button flight: tap/jump/up = rise by `flap 820`, else fall (`maxFall 1000`); `speed 0` (> 0 = auto-scroll right with a following camera); tilts with velocity. |
 | `car` | `accel 14u`, `maxSpeed 14u`, `turn 3.2` rad/s, `drift 0.35` (0 grip…1 ice); stick = drive toward it; skid marks. |
 | `ship` | `thrust 1100`, `turn 4.2`, `drag 0.6`, `maxSpeed 1000`, `wrap true` (edges wrap); ← → rotate, ↑ thrust, stick = steer + thrust; flame particles. |
 
@@ -292,9 +292,10 @@ The game saves `best:<title>` itself.
 ## Headless previews and video exports (autopilot)
 
 `k.services.simulateInput` is an autopilot: it taps through the title, then plays the controllers in
-use (platformer: runs right, jumps gaps/walls/enemies; runner: jumps/slides; flappy: aims for pipe
-gaps; top-down/car: A* to pickups and exits; ship: steers and fires) and taps retry after game over,
-so captured frames show real gameplay. It derives everything from clock time and game state, and
+use (platformer: runs right, jumps gaps/walls/enemies; runner: jumps/slides; flap: goes for pickups and the
+widest gap; top-down/car: A* to pickups and exits; ship: steers, fires, collects) and taps retry after game
+over, so captured frames show real gameplay. It knows things by their tag: pickups contain `coin`, `gem`,
+`crystal`, `key`, `star` or `pickup`, dangers `enemy`, `spike` or `hazard`. It derives everything from clock time and game state, and
 also drives a headless start-at fast-forward, so frames match a run from 0.
 
 **Video exports** of a game play it the same way ("attract mode", deterministic): nobody can press
@@ -344,11 +345,19 @@ function setup() {
 setup(); game.on('restart', setup);
 ```
 
-**Flappy pipes (moving statics, auto-removed off-screen)**
+**One-button flight past drifting hazards** (they are removed once they leave the stage)
 ```js
-const top = game.add({ tag: 'pipe', x: 2100, y: h1 / 2, w: 150, h: h1, static: true, vx: -380, draw: drawPipe });
-player.on('collide', () => player.destroy());            // → lose the life (flappy default: 1)
+CV.controllers.flap(player, { flap: 620 });               // tap / Space to rise, gravity does the rest
+let next = 1;
+game.onUpdate((dt) => {
+  if ((next -= dt) > 0) return;
+  next = 1.4;
+  const y = CV.random.float(150, CV.current.height - 150);
+  game.add({ tag: 'hazard', x: CV.current.width + 90, y, r: 70, sensor: true, vx: -420, draw: drawKite });
+});
+player.on('overlap', (o) => o.tag === 'hazard' && player.destroy());   // → lose the life (flap default: 1)
 ```
+See `runtime/examples/game-lantern.js` for a complete one-button game.
 
 **Endless runner**: `CV.controllers.runner(player)` + spawn obstacles ahead of the camera in
 `game.onUpdate` (`const ahead = game.camera.x + 1300`); entities far behind are removed for you.
@@ -386,4 +395,5 @@ const best = CV.save.get('myBest', 0); if (game.score > best) CV.save.set('myBes
 - Sizes are in world units even with a camera zoom; HUD positions are screen (stage) units.
 - `CV.audio` is optional: call sounds as `CV.audio?.sfx('coin')`. The kit plays its own sounds only
   through the audio module (never during fast-forward) and unlocks audio on the first tap/key.
-- Determinism: use `CV.random`/`CV.rng(seed)` and game time, never `Math.random()`/`Date.now()`.
+- Lay out from the stage (`const { width, height } = CV.stage(…)`), so a game works in portrait and landscape.
+- Determinism: use `CV.random`/`CV.rng(seed)` and the `dt` of `game.onUpdate` for anything timed.

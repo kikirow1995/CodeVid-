@@ -32,7 +32,7 @@ export const RECORD_DEFAULTS = {
 export const LIMITS = {
   fps: [1, 120] as const,
   height: [144, 3840] as const,
-  /** Ten minutes: everything is encoded in memory. */
+  /** Ten minutes: the rendered sound is held in memory (about 23 MB per minute). */
   duration: [0.1, 600] as const,
   bitrate: [200_000, 100_000_000] as const,
 };

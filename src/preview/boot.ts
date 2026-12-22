@@ -144,8 +144,26 @@ export function recordBootOptions(
 // ───────────────────────────── Assets ─────────────────────────────
 
 export interface AssetBlob {
-  meta: AssetMeta;
+  meta: Pick<AssetMeta, 'name' | 'mime' | 'kind'>;
   blob: Blob;
+}
+
+/** Project files a piece can load by name (CV.load.json('level.json'), CV.draw.image('logo.svg')). */
+const DATA_FILES: Record<string, Pick<AssetMeta, 'mime' | 'kind'>> = {
+  '.json': { mime: 'application/json', kind: 'other' },
+  '.txt': { mime: 'text/plain', kind: 'other' },
+  '.glsl': { mime: 'text/plain', kind: 'other' },
+  '.svg': { mime: 'image/svg+xml', kind: 'image' },
+};
+
+/** The project's data files, handed to the piece like assets. Notes (.md) stay in the project. */
+export function dataFileBlobs(files: PreviewProject['files']): AssetBlob[] {
+  const out: AssetBlob[] = [];
+  for (const name of Object.keys(files).sort()) {
+    const type = DATA_FILES[/\.[^./]+$/.exec(name)?.[0].toLowerCase() ?? ''];
+    if (type) out.push({ meta: { name, ...type }, blob: new Blob([files[name].content], { type: type.mime }) });
+  }
+  return out;
 }
 
 /**

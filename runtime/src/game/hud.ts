@@ -286,7 +286,7 @@ export class HudImpl {
     ctx.restore();
     if (el.label) {
       label(ctx, el.label, x + bh * 0.5, y + bh / 2, {
-        size: bh * 0.62, weight: 800, family, color: '#ffffff', baseline: 'middle', outline: 4 * u,
+        size: Math.max(bh * 0.62, 26 * u), weight: 800, family, color: '#ffffff', baseline: 'middle', outline: 4 * u,
       });
     }
   }

@@ -624,7 +624,7 @@ export class PhysicsWorld {
     this.blocked(b, side, env);
   }
 
-  /** Moving static bodies (scrolling pipes, platforms): wrap, or drop once they left the world. */
+  /** Moving static bodies (scrolling obstacles, platforms): wrap, or drop once they left the world. */
   private kinematicBounds(b: Body, env: StepEnv): void {
     const bd = env.bounds, mode = b.phys.out;
     if (!bd || mode === 'none' || mode === 'clamp') return;

@@ -269,6 +269,8 @@ export interface Kernel {
   readonly real: RealTime;
   /** Usage flags reported in PreviewInfoReport (modules set their flags). */
   readonly uses: PreviewUsage;
+  /** A frame is being drawn: draw, the project's requestAnimationFrame callbacks, post or overlay. */
+  readonly drawing: boolean;
   /** Fonts that failed to load (gfx fonts module appends). */
   readonly fontsFailed: string[];
   info(): PreviewInfoReport;

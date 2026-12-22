@@ -1276,11 +1276,11 @@ export interface ControllersApi {
   topdown(e: Entity, opts?: { speed?: number; accel?: number; friction?: number; faceMovement?: boolean }): Off;
   /** Auto-run with jump/slide (endless runner). */
   runner(e: Entity, opts?: { speed?: number; jump?: number; accelerate?: number; doubleJump?: boolean }): Off;
-  /** Tap/space to flap. `speed` = constant horizontal speed (default 0: the world scrolls instead). */
-  flappy(e: Entity, opts?: { flap?: number; maxFall?: number; speed?: number }): Off;
+  /** One-button flight: tap/space to rise, else fall. `speed` = constant horizontal speed (default 0: the world scrolls instead). */
+  flap(e: Entity, opts?: { flap?: number; maxFall?: number; speed?: number }): Off;
   /** Car-style steering. */
   car(e: Entity, opts?: { accel?: number; maxSpeed?: number; turn?: number; drift?: number }): Off;
-  /** Asteroids-style thrust/rotate. Wraps around the world edges unless wrap: false. */
+  /** Spaceship: turn, thrust and drift. Wraps around the world edges unless wrap: false. */
   ship(e: Entity, opts?: { thrust?: number; turn?: number; drag?: number; maxSpeed?: number; wrap?: boolean }): Off;
 }
 

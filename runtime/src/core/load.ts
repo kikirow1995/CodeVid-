@@ -130,9 +130,11 @@ export function createLoaders(host: LoadHost): {
     }
   }
 
-  function text(name: string): Promise<string> {
+  const text = (name: string): Promise<string> => read(name, 'text');
+
+  function read(name: string, what: 'text' | 'json'): Promise<string> {
     try {
-      const rec = need(name, 'text');
+      const rec = need(name, what);
       return held(new Response(rec.blob).text(), `text ${name}`);
     } catch (err) {
       return Promise.reject(err);
@@ -140,7 +142,7 @@ export function createLoaders(host: LoadHost): {
   }
 
   async function json<T = unknown>(name: string): Promise<T> {
-    const src = await text(name);
+    const src = await read(name, 'json');
     try {
       return JSON.parse(src) as T;
     } catch (err) {

@@ -148,8 +148,8 @@ lacunarity = 2, gain = 0.5)` normalized to [−1, 1]; `ridged2(x, y, octaves = 4
 `curl2(x, y, eps = 1e-3)` divergence-free flow vector; `worley2(x, y)` ∈ [0, 1]; `seed(n)`.
 Features are ~1 unit apart: scale design units down (`x * 0.002`). Animate with the 3rd coordinate (`t * 0.1`).
 
-**Never use `Math.random()` for visuals** — it differs every run, so headless checks and exports won't
-match what you previewed. Use `CV.random` / `CV.rng()`.
+`Math.random()` is seeded as well, so checks and exports match the preview, but all code shares that one
+stream: one more call anywhere changes every number after it. `CV.rng('trees')` keeps a part as it is.
 
 ## Color
 
@@ -165,7 +165,7 @@ pico8 (the 16 PICO-8 colors).
 
 ## Assets
 
-Project files are passed in by the app. Names are matched tolerantly: exact → case-insensitive →
+Media and data files are passed in by the app. Names are matched tolerantly: exact → case-insensitive →
 file name → file name without extension (`'hero'` finds `'images/Hero.PNG'`).
 
 | Function | |
@@ -175,7 +175,7 @@ file name → file name without extension (`'hero'` finds `'images/Hero.PNG'`).
 | `CV.load.image(name) → Promise<HTMLImageElement>` | decoded |
 | `CV.load.video(name, {loop = true, muted = true}) → Promise<HTMLVideoElement>` | inline, resolves on first frame; follows the engine clock in headless/export |
 | `CV.load.audio(name) → Promise<AudioBuffer>` | decoded with `CV.audio.ctx` (or an offline context) |
-| `CV.load.json(name)` / `CV.load.text(name)` | |
+| `CV.load.json(name)` / `CV.load.text(name)` | project data files (`.json`, `.txt`, `.glsl`, `.svg`) by name: `await CV.load.json('levels.json')` |
 | `CV.load.all(names) → Promise<void>` | by kind; never rejects (missing names are warned and reported) |
 
 Loads started before the piece starts delay the first frame (so it is never missing images).
@@ -187,8 +187,9 @@ Missing names reject with the list of available assets and are reported to the a
 **engine clock** in every mode: monotonic, advances only while playing, scaled by `rate`, stepped exactly
 in headless/export and during seeks. rAF callbacks get the engine timestamp; while paused they don't run.
 CSS/WAAPI animations (`document.getAnimations()`) and `<video>` follow it too: frame-exact in headless/export,
-paused/resumed with the clock, rewound on loop wraps. `setTimeout`/`setInterval` are **not** virtualized —
-use `CV.after` / `CV.every` for anything timed.
+paused/resumed with the clock, rewound on loop wraps (rAF timestamps and `performance.now()` keep counting up).
+`setTimeout`/`setInterval` fire at the right piece time in checks, exports and seeks; in the live preview they
+are real timers that ignore pause, rate and loops. Use `CV.after` / `CV.every` for anything timed.
 
 ## Debug & lib
 
@@ -228,7 +229,10 @@ CV.onDraw((ctx) => { ctx.fillStyle = '#9cf'; for (const q of p) ctx.fillRect(q.x
 ```js
 CV.stage({ autoClear: false, background: '#000' });
 CV.onDraw((ctx) => { ctx.fillStyle = 'rgba(0,0,0,0.08)'; ctx.fillRect(0, 0, 1920, 1080); /* …moving shapes… */ });
-CV.on('overlay', (ctx, t) => ctx.fillText(t.toFixed(1), 40, 60));  // display canvas: never trails
+CV.on('overlay', (ctx, t) => {             // display canvas: never trails
+  ctx.fillStyle = '#fff'; ctx.font = '600 40px Inter, sans-serif';
+  ctx.fillText(t.toFixed(1), 40, 60);
+});
 ```
 
 **Preloading** (first frame already has the images)
@@ -259,8 +263,8 @@ CV.onDraw((ctx) => v && ctx.drawImage(v, 0, 0, 1920, 1080), -2000);
 - `to()` reads start values when the tween **starts**, not when created; use `fromTo` for fixed starts.
 - Callbacks (`call`, `onComplete`, `onStart`) fire when the playhead crosses them **forward** only.
 - `CV.clock.restart()` and backward seeks reload the preview: keep state in code that re-runs from t = 0.
-- `setTimeout`/`setInterval` run on real time (they won't line up in exports). Use `CV.after`/`CV.every`.
-- `Math.random()` breaks reproducibility; `CV.random` / `CV.rng()` don't.
+- `setTimeout`/`setInterval` ignore pause and loops in the live preview. Use `CV.after`/`CV.every`.
+- `CV.draw.*` outside a frame (top level, `CV.after`) is wiped by the next one (warns): draw in `CV.onDraw`.
 - HTML overlays over the stage need `position: absolute/fixed` (the stage is a fixed full-viewport layer
   first in `<body>`); in-flow content is hidden behind it. DOM is not part of exports.
 - Hidden or tiny canvases are not "the piece": without a stage, the largest visible canvas covering

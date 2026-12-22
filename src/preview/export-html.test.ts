@@ -61,6 +61,15 @@ describe('exportStandaloneHtml', () => {
     expect(scripts.at(-1)!.textContent).toContain('const tag = "<\\/script><b>x</b>";');
   });
 
+  it('takes data files along and leaves notes out', async () => {
+    const file = (path: string, content: string) => ({ path, content, updatedAt: 0 });
+    const files = { 'main.js': file('main.js', 'CV.stage()'), 'data.json': file('data.json', '{"a":1}'), 'notes.md': file('notes.md', 'private idea') };
+    const { html, doc } = await exported(piece({ assets: [], files }));
+    const embedded = JSON.parse(doc.getElementById('cv-standalone-assets')!.textContent!) as { name: string; b64: string }[];
+    expect(embedded.map((e) => [e.name, atob(e.b64)])).toEqual([['data.json', '{"a":1}']]);
+    expect(html).not.toContain('private idea');
+  });
+
   it('embeds the assets so the bootstrap can rebuild them, and sets a standalone boot', async () => {
     const { doc } = await exported();
     const data = doc.getElementById('cv-standalone-assets')!;

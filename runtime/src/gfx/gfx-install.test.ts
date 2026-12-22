@@ -291,6 +291,30 @@ describe('kinetic text', () => {
   });
 });
 
+describe('drawing between frames', () => {
+  const setup = (drawing: boolean, autoClear: boolean) => {
+    const m = mockKernel();
+    const stage = { autoClear, width: 1920, height: 1080, ctx: new Proxy({}, { get: () => () => undefined, set: () => true }) };
+    Object.assign(m.k, { drawing, currentStage: stage, stage: () => stage });
+    return m;
+  };
+
+  it('says once that the next frame wipes it', () => {
+    const { cv, logs } = setup(false, true);
+    cv.draw.circle(0, 0, 5);
+    cv.draw.rect(0, 0, 5, 5);
+    expect(warns(logs)).toHaveLength(1);
+    expect(warns(logs)[0]).toContain('CV.draw.circle() outside of drawing');
+  });
+
+  it('is fine inside a frame and on a stage that keeps its picture', () => {
+    for (const { cv, logs } of [setup(true, true), setup(false, false)]) {
+      cv.draw.circle(0, 0, 5);
+      expect(warns(logs)).toEqual([]);
+    }
+  });
+});
+
 describe('captions', () => {
   it('tracks the current cue on the clock, validates input and stays queryable when disabled', () => {
     const { cv, clock, logs } = mockKernel();

@@ -309,17 +309,17 @@ export function createControllersApi(mod: ModuleCtx, input: InputSystem): Contro
     return game.addBehaviour(b);
   }
 
-  // ───────────────────────────── flappy ─────────────────────────────
-  function flappy(eIn: Entity, optsIn?: { flap?: number; maxFall?: number }): Off {
-    const game = hostOf(mod, eIn, 'flappy');
+  // ───────────────────────────── flap ─────────────────────────────
+  function flap(eIn: Entity, optsIn?: { flap?: number; maxFall?: number }): Off {
+    const game = hostOf(mod, eIn, 'flap');
     if (!game) return noop;
     const e = eIn as EntityImpl;
     const o = (isObj(optsIn) ? optsIn : {}) as Opts;
-    const C = 'flappy';
+    const C = 'flap';
     const b: Behaviour = {
-      e, kind: 'flappy', dead: false,
+      e, kind: 'flap', dead: false,
       step(dt) {
-        const flap = opt(o, 'flap', 820, 0, 100000, mod, C);
+        const lift = opt(o, 'flap', 820, 0, 100000, mod, C);
         const maxFall = opt(o, 'maxFall', 1000, 0, 100000, mod, C);
         const speed = opt(o, 'speed', 0, -100000, 100000, mod, C);
         e.phys.maxFall = maxFall;
@@ -328,7 +328,7 @@ export function createControllersApi(mod: ModuleCtx, input: InputSystem): Contro
           e.facing = speed > 0 ? 1 : -1;
         }
         if (input.actionPressedRaw('jump') || input.tapRaw || input.actionPressedRaw('up')) {
-          e.vy = -flap;
+          e.vy = -lift;
           e.squash(-0.18, 0.22);
           game.effects.burst(e.x - e.w * 0.3, e.y + e.h * 0.2, { kind: 'dust', count: 3, color: '#ffffff', angle: 160, spread: 50 });
           if (game.sfxOn) mod.sfx('swish', { volume: 0.3 });
@@ -452,7 +452,9 @@ export function createControllersApi(mod: ModuleCtx, input: InputSystem): Contro
     return game.addBehaviour(b);
   }
 
-  return { platformer, topdown, runner, flappy, car, ship };
+  const api: ControllersApi = { platformer, topdown, runner, flap, car, ship };
+  // 'flappy' is what people call this kind of game, so it works as a name too.
+  return Object.assign(api, { flappy: flap });
 }
 
 /**
