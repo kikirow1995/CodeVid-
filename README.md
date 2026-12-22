@@ -50,7 +50,10 @@ If a model declines a request for safety reasons, the API may retry it on anothe
 to publish the `dist-artifact/` folder as an artifact that may ask Claude (with images), offer downloads, and keep data
 for each person who uses it (the capabilities `sample`, `downloads`, `db` and `user`). Opened in Claude, it runs on the
 plan of whoever opens it, and saves their projects, shortcuts and settings to their Claude account, so the same work is
-there on every device. There it has:
+there on every device. For an icon on your Home Screen, open the artifact's link in your phone's browser and add it from
+the browser's menu. To update it, publish the new build to the same artifact: your saved work stays with it.
+
+Compared with the installed app, it has:
 
 - uploads of up to 4 MB each (45 MB in all) saved along with the projects, while larger ones stay on the device;
 - effort low, medium or high only, shorter tool loops and no cost estimate;
