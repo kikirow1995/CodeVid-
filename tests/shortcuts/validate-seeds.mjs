@@ -32,9 +32,12 @@ const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const argv = process.argv.slice(2);
 const opt = (name, def) => {
-  const hit = argv.find((a) => a === `--${name}` || a.startsWith(`--${name}=`));
-  if (!hit) return def;
-  return hit.includes('=') ? hit.slice(hit.indexOf('=') + 1) : true;
+  // --name=value, --name value, or --name alone.
+  const at = argv.findIndex((a) => a === `--${name}` || a.startsWith(`--${name}=`));
+  if (at < 0) return def;
+  if (argv[at].includes('=')) return argv[at].slice(argv[at].indexOf('=') + 1);
+  const next = argv[at + 1];
+  return next && !next.startsWith('--') ? next : true;
 };
 
 const runtimeDir = path.resolve(String(opt('runtime-dir', '/tmp/cv-app-shortcuts/runtime')));
