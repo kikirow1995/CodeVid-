@@ -2,7 +2,7 @@
 
 CodeVid Studio calls media providers (OpenAI, ElevenLabs, Google Gemini, fal.ai) **directly from your
 phone's browser**. If a provider ever refuses browser calls (a "CORS" error in the app), deploy this tiny
-relay and paste its URL into **Settings → Providers → CORS relay URL**. The app then sends
+relay and paste its URL into **Settings → Media → CORS relay URL**. The app then sends
 
 ```
 https://<your-relay>/<provider-host>/<path>?<query>      e.g. https://codevid-relay.you.workers.dev/api.elevenlabs.io/v1/music
@@ -26,7 +26,7 @@ and are never stored or logged.
 3. Deploy: `npx wrangler deploy` (later changes to `ALLOWED_ORIGINS` need another deploy, or edit the
    variable in the Cloudflare dashboard under the worker's Settings → Variables).
 4. Copy the printed URL (`https://codevid-relay.<your-subdomain>.workers.dev`) into
-   **Settings → Providers → CORS relay URL** and run **Test key** again.
+   **Settings → Media → CORS relay URL** and run **Test key** again.
 
 Check it works (no key needed — a provider's "missing key" error proves the request was relayed):
 

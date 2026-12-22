@@ -1,4 +1,4 @@
-// OWNER: app-core. Generates `sw.js` at build time: a precache list of every emitted file plus
+// Generates `sw.js` at build time: a precache list of every emitted file plus
 // every file in public/ (index.html, preview.html, runtime/*.js, icons, manifest, fonts), each
 // with a content revision, and the build id. The worker itself is scripts/sw-template.js.
 import { createHash } from 'node:crypto';

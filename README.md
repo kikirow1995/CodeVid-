@@ -1,110 +1,137 @@
 # CodeVid Studio
 
-**Make videos, motion graphics, scenes, short movies, games and 3D worlds by describing them — on your phone.**
+**Make videos, motion graphics, scenes, short movies, games and 3D worlds by describing them, on your phone.**
 
-CodeVid Studio is an installable web app (PWA) that lives on your phone's Home Screen. You describe what you
-want; a team of Claude agents writes it on top of **CV**, a creative runtime built for AI authors (timelines,
-kinetic type, particles, cinematic looks, procedural music and sound, voices, characters, a game kit, a 3D kit,
-frame-perfect video export). You watch it being built live, play it, ask for changes, and export an MP4 or a
-standalone HTML file. Every run teaches the app new **shortcuts**, so similar requests get faster and better.
+CodeVid Studio is a web app you install on your phone's Home Screen. You describe what you want; Claude agents build
+it on top of **CV**, a creative framework made for AI authors: timelines, animated type, particles, cinematic looks,
+procedural music and sound, voices, characters, a game kit, a 3D kit and frame-exact video export. You watch it being
+built, play it, ask for changes, and export a video or a file that plays anywhere. What works well is saved as a
+**shortcut**, so the next similar request starts further ahead.
 
-> Status: early. See [Limitations](#limitations) before relying on it.
+> **Status:** version 1.0. It is tested in desktop Chromium with simulated Claude and media services. It has not been
+> tried on a real phone, in Safari, or against the live services yet, so expect a few surprises there.
 
 ## What it does
 
-| You asked for | How CodeVid does it |
+| You want to | How CodeVid does it |
 |---|---|
-| Connect to your Claude account and use any model you have access to | Use an Anthropic API key (any model your Console organization can use, listed live from the Models API), or open CodeVid inside Claude as an artifact to run on your own Claude plan with no key. |
-| Choose model, effort and number of agents — or let the AI decide | Settings → Models & agents, or per run from the composer. "Auto" routes each run: a quick planner picks the kind of project, complexity, models, effort and how many agents to use, and shows why. |
-| Pick up new models automatically | The model list comes from the live Models API, and "Auto" always resolves to the newest model of each family. App updates install themselves (service worker; tap **Reload** when offered). |
-| Create clips, graphics, scenes, movies, game mechanics and environments | Generated projects run on the CV runtime inside a sandboxed player — 2D/3D, games with touch controls, movies with characters and dialogue, captions, transitions and FX. |
-| Super-realistic or cartoon, any style, the best voices and sounds | 18 built-in visual styles plus procedural audio. Add your own keys for OpenAI, ElevenLabs, Google Gemini or fal.ai and agents will also generate photoreal images, video clips, natural voices, sound effects and music, then composite them. |
-| Learn shortcuts that make future results better | After each run a librarian agent saves reusable code, templates, recipes, prompt patterns and your preferences to the Shortcuts library (optionally waiting for your approval). Agents search it before they build. |
+| Use your Claude account and any model you have access to | With an API key, every model your account can use is listed live. Or open the version that runs inside Claude on your own plan, without a key. |
+| Choose the model, effort and number of agents, or let the AI decide | In Settings → Models, or per request from the composer. **Auto** looks at each request, picks all three and says why. |
+| Get new models when they come out | The list is loaded from Claude, and Auto uses the newest model of each family, so a new release needs no app update. |
+| Make clips, graphics, scenes, movies, game mechanics and environments | Each project runs on the CV framework in a sandboxed player: 2D and 3D, touch controls, characters with dialogue, captions, transitions and effects. |
+| Realistic or cartoon, any style, the best voices and sounds | 17 built-in looks, plus music and sound effects made in the app. For photoreal images, video clips, natural voices and studio music, add a [media key](#media-keys-optional) and the agents use those services too. |
+| Have it learn as it goes | After a build, useful code, templates, recipes and your preferences are saved to **Shortcuts** (with your approval first, if you prefer). Agents search them before they build. It starts with 67. |
 
 ## Install it on your phone
 
-1. Open the app's address in your browser (see [Deploy](#deploy) to host your own copy).
-2. **iPhone / iPad (Safari):** tap **Share** → **Add to Home Screen**.
-   **Android (Chrome):** tap **Install app** (or ⋮ → **Add to Home screen**).
-3. Open CodeVid from your Home Screen. It runs full-screen and works offline for everything except talking to Claude
-   and media providers.
+1. Open the app's address in your phone's browser ([Deploy](#deploy) shows how to get one).
+2. **iPhone or iPad (Safari):** tap **Share**, then **Add to Home Screen**.
+   **Android (Chrome):** tap **Install app**, or **⋮ → Add to Home screen**.
+3. Open CodeVid from your Home Screen. It fills the screen like any other app.
+
+**Updates:** when a new version is deployed, the app shows **New version ready**. Tap **Reload**; your work is kept.
+
+**Without a connection** the app still opens with your projects, code, shortcuts and settings. Building needs a
+connection, and so does opening the player: Chrome doesn't let its sandbox load from the app's offline copy.
 
 ## Connect Claude
 
-**API key (recommended for the installed app).**
-Create a key at <https://platform.claude.com/keys/api-keys> and paste it during onboarding (or in Settings →
-Connection). The key is stored only on your device and is sent only to `api.anthropic.com` (or a base URL you set).
-API usage is billed per token to your Claude Console organization — it is separate from claude.ai subscriptions,
-but Max, Ultra and Team plans include monthly API credits you can claim
-([details](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)).
+A web app can't sign in with a claude.ai account directly, so there are two ways in.
 
-**Your Claude plan, no key.** Publish the artifact build (`npm run build:artifact`) as a Claude artifact and open it
-inside Claude. CodeVid then asks Claude through the artifact runtime on the viewer's own plan. In this mode media
-providers are unavailable (the artifact sandbox blocks other hosts), the tool loop is shorter, and there is no cost
-estimate.
+**An API key (for the installed app).** Create one at <https://platform.claude.com/keys/api-keys> and paste it during
+setup or in Settings → Connection. Usage is billed per token to your Claude Console organization, separately from a
+claude.ai plan. Max, Ultra and Team plans include monthly API credits you can claim
+([how](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)).
 
-## Media providers (optional)
+If a model declines a request for safety reasons, the API may retry it on another Claude model. This is on by default
+(Settings → Models → **Refusal fallback**).
 
-| Provider | Adds | Key |
+**Your Claude plan, no key (inside Claude).** Build the artifact version with `npm run build:artifact`, then ask Claude
+to publish the `dist-artifact/` folder as an artifact that may ask Claude (with images) and offer downloads. Opened in
+Claude, it runs on the plan of whoever opens it. There it has:
+
+- effort low, medium or high only, shorter tool loops and no cost estimate;
+- no media keys, because artifacts can't reach other services;
+- Auto, which always gets Claude's newest models, while the list to pick from by hand is built in.
+
+## Media keys (optional)
+
+CodeVid works without these. Add keys in Settings → Media for photoreal pictures, video clips and real voices.
+
+| Service | Adds | Key |
 |---|---|---|
-| OpenAI | images, video (Sora), expressive speech | <https://platform.openai.com/api-keys> |
-| ElevenLabs | voices, sound effects, music | <https://elevenlabs.io/app/settings/api-keys> |
-| Google Gemini API | images, video (Veo), speech | <https://aistudio.google.com/apikey> |
-| fal.ai | many image, video, audio and music models | <https://fal.ai/dashboard/keys> |
+| ElevenLabs | the most natural voices, sound effects, music | <https://elevenlabs.io/app/settings/api-keys> |
+| Google Gemini API | images, video, voices, music | <https://aistudio.google.com/apikey> |
+| fal.ai | the widest choice of image, video, voice, sound and music models | <https://fal.ai/dashboard/keys> |
+| OpenAI | images, and voices until 6 January 2027 | <https://platform.openai.com/api-keys> |
 
-Keys stay on the device. Generation is billed by each provider. If a provider blocks direct browser requests, deploy the
-small relay in [`proxy/`](proxy/README.md) and set its URL in Settings → Media providers.
+- Each service bills you directly.
+- **Spoken lines in exported videos need a voice key** (or a recording you upload). Without one, the phone's own voice
+  reads them in the preview, and browsers don't allow recording that voice.
+- ElevenLabs retires its default voices on 31 December 2026. After that, choose one from your ElevenLabs account.
+- If a service refuses calls from a browser, deploy the small relay in [`proxy/`](proxy/README.md) and enter its address
+  in Settings → Media.
 
 ## Exporting
 
-- **Video:** MP4 (or WebM where MP4 encoding isn't available). *Smooth* renders frame by frame (perfect timing, any
-  device speed); *Real-time* records playback.
-- **Standalone HTML:** one file that plays anywhere, with assets embedded.
-- **Project file:** `.codevid.json` with files, assets and chat, to move projects between devices.
+- **Video.** *Smooth* renders frame by frame, so it is exact on any device; *Real-time* records playback. You get an MP4
+  wherever the browser can write one. With sound, some browsers can't: on iPhones before iOS 26, Smooth gives a `.mov`
+  (about 11 MB of sound per minute), and a few desktop browsers give WebM. Inside Claude, use Real-time on those iPhones,
+  because Claude doesn't allow `.mov` downloads.
+- **Standalone HTML.** One file that plays in any browser, with everything in it.
+- **Project file.** A `.codevid.json` with the files, media and chat, to back up or move a project.
 
 ## Deploy
 
-The repository includes a GitHub Actions workflow that builds the app and publishes it to GitHub Pages whenever the
-default branch changes:
+The repository includes a workflow that tests and builds the app, then publishes it to GitHub Pages:
 
-1. Repository **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-2. Push to the default branch (or run the *Deploy to GitHub Pages* workflow manually).
-3. Open `https://<user>.github.io/<repo>/` on your phone and install it.
+1. Open **Settings → Pages** in the repository and set **Source** to **GitHub Actions**.
+2. Run the **Deploy to GitHub Pages** workflow from the Actions tab. From then on it runs whenever the default branch
+   changes. (While Pages is off, it only tests and builds.)
+3. Open `https://<you>.github.io/<repository>/` on your phone and install it.
 
-Any static host works: `npm run build` and upload `dist/`.
+> **If you publish other sites from the same GitHub account,** they share the address `<you>.github.io`, and browsers let
+> sites at one address read each other's storage, saved keys included. Give CodeVid its own domain (Settings → Pages →
+> Custom domain) or its own account. The app warns you where keys are entered.
+
+Any static host works too: run `npm run build` and upload `dist/`.
+
+## Privacy and security
+
+- Projects, media, settings, keys and shortcuts are stored in the browser on your device. There is no CodeVid server.
+- A key is sent only to its own service (or to the relay or base address you set). Keys never go into projects,
+  previews, exports or logs.
+- Generated code runs in a sandboxed frame that can't reach the app, your keys, your other projects or Claude. It can
+  load fonts from Google Fonts and scripts from three public hosts (jsDelivr, cdnjs, unpkg), and nothing else. Still,
+  open project files only from people you trust: a browser can't block every trace, such as a lookup of a site's name.
+
+## Good to know
+
+- Keep CodeVid open while it builds or exports: phones pause apps in the background. It keeps the screen on when it can.
+- Long 1080p exports take a while on older phones; a laptop is faster.
+- Browsers can clear a site's data when a device runs out of space. Save a project file of work you care about.
 
 ## Development
 
 ```bash
 npm install
-npm run dev            # runtime + app with hot reload
-npm run build          # production build in dist/
-npm run build:artifact # unminified build for publishing as a Claude artifact (dist-artifact/)
+npm run dev              # framework + app with hot reload
+npm run build            # production build in dist/
+npm run build:artifact   # the version for inside Claude, in dist-artifact/
 npm run typecheck
-npm test               # unit tests (vitest)
-npm run test:e2e       # end-to-end tests in headless Chromium with a mocked Claude API
+npm test                 # unit tests
+npm run test:e2e         # the whole app in headless Chromium, with a simulated Claude
+npm run test:e2e:preview # the player, its sandbox and the exports
 ```
 
-The creative runtime can be exercised on its own:
+The browser tests use Playwright: set `PLAYWRIGHT_MODULE_DIR` to a `node_modules` folder that has it.
+
+Try a piece on the framework alone:
 
 ```bash
 node runtime/build.mjs --dev
-node runtime/dev/harness.mjs runtime/examples/<example>.js --mode=headless --out=/tmp/out
+node runtime/dev/harness.mjs runtime/examples/movie-story.js --out=/tmp/out
 ```
 
-Architecture, module contracts and conventions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The runtime reference
-that agents read is in `runtime/docs/`.
-
-## Privacy and security
-
-- Everything (projects, assets, settings, keys, shortcuts) is stored in your browser's storage on this device.
-- API keys are sent only to their own provider (or your relay). They never enter generated projects, previews,
-  exports or logs.
-- Generated code runs in a sandboxed iframe with no network access and no access to the app.
-
-## Limitations
-
-- A PWA cannot sign in with a claude.ai consumer account; use an API key, or the artifact build inside Claude.
-- Phones throttle background tabs: keep CodeVid open while a run is in progress (it keeps the screen awake when allowed).
-- Video export speed depends on the device; long 1080p exports are best done on a laptop or a recent phone.
-- Media provider APIs change often; model lists are editable in Settings.
+How it is put together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). What the agents read about the framework:
+[`runtime/docs/`](runtime/docs/README.md).

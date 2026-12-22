@@ -1,5 +1,5 @@
 /**
- * OWNER: UI studio agent (A8). The Studio: watch Claude build live, play the result, edit, export.
+ * The Studio: watch Claude build live, play the result, edit, export.
  * Full screen (no app tab bar): top bar → player → tabs → tab panel → composer (chat tab).
  */
 import { useEffect, useRef, useState } from 'preact/hooks';

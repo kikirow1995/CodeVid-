@@ -1,5 +1,5 @@
 /**
- * OWNER: app-core agent (A6). Implements AppActions (see ./actions-types.ts).
+ * Implements AppActions (see ./actions-types.ts).
  *
  * `actions` is a plain object so dev harnesses and tests can override methods with
  * Object.assign; implementations call each other through it, so overrides take effect.

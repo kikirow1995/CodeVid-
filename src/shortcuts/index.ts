@@ -1,5 +1,5 @@
 /**
- * OWNER: shortcuts agent (A5). Public surface of the self-improving shortcut library.
+ * Public surface of the self-improving shortcut library.
  *
  *   createShortcutService(deps) → ShortcutService (src/services.ts)
  *

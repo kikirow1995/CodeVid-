@@ -1,4 +1,4 @@
-/** OWNER: UI shell agent (A7). App entry: global styles, render, init. */
+/** App entry: global styles, render, init. */
 import { render } from 'preact';
 import '@fontsource-variable/space-grotesk';
 import './styles/tokens.css';

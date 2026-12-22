@@ -279,6 +279,13 @@
 .st-link:active {
   opacity: 0.7;
 }
+/* Within a sentence: vertical padding keeps the tap area without widening the line. */
+.st-facts .st-link,
+.ob-facts .st-link {
+  display: inline;
+  padding-block: 12px;
+  font-size: inherit;
+}
 .st-note {
   color: var(--warn);
   font-size: var(--fs-xs);

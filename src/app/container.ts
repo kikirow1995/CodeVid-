@@ -1,5 +1,5 @@
 /**
- * OWNER: app-core agent (A6). Composition root: creates every service once and wires them.
+ * Composition root: creates every service once and wires them.
  *
  *   storage → providers → shortcuts ⇄ preview (lazy references) → projects gateway
  *           → connection() (cached per connection settings) → orchestrator

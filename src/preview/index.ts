@@ -1,5 +1,5 @@
 /**
- * OWNER: preview agent (A3). Public surface of the preview host: generated projects run in a
+ * Public surface of the preview host: generated projects run in a
  * sandboxed iframe (public/preview.html + the CV runtime) for the interactive player, headless
  * QA checks, video export and standalone HTML export. See runtime/src/bridge-protocol.ts.
  */

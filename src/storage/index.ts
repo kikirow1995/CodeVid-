@@ -1,5 +1,5 @@
 /**
- * OWNER: app-core agent (A6). Local storage for settings, projects, asset blobs, shortcuts,
+ * Local storage for settings, projects, asset blobs, shortcuts,
  * runs and small key-value records. IndexedDB when available; otherwise (private mode, the
  * Claude artifact host) an in-memory implementation of the same interface with
  * `persistent: false` — the UI tells the user their work lives only in this tab.

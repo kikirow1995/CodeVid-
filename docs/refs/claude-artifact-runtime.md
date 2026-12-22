@@ -39,6 +39,8 @@ const limits = await sample.limits();               // { maxPromptBytes: 262144,
   (tools only) · tell viewer, let them retry: `rate_limited` (`reason:'usage_limit'`), `session_expired`,
   `image_rejected`, `refused` (partial withdrawn — clear it), `empty_completion`, `invalid_json`,
   `upstream_error` (only transient one; unknown codes = upstream_error). `e.text` = partial you may keep.
+  Exception, seen in the viewer at phone size: closing the consent question (✕) also comes back as
+  `upstream_error`, with a message that says so (`src/claude/app-runtime.ts` tells it apart).
 - No token usage is reported; no effort beyond low/medium/high; no system prompt; no prompt caching
   control; tool rounds are few — so CodeVid uses an INLINE FILE PROTOCOL in the answer text instead of
   file-writing tools in this mode.

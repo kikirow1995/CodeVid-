@@ -54,7 +54,7 @@ let server = null;
 
 async function startServer(args, label) {
   await stopServer();
-  // --bypass-lock: other agents may run their own Vite servers for this checkout on other ports.
+  // --bypass-lock: another Vite server may be running for this checkout on another port.
   const child = spawn('npx', ['vite', ...args, '--port', String(PORT), '--strictPort', '--host', '127.0.0.1', '--bypass-lock'], {
     cwd: root,
     env,

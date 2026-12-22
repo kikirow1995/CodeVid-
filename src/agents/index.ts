@@ -1,5 +1,5 @@
 /**
- * OWNER: agents agent (A2). Public surface of the multi-agent orchestrator.
+ * Public surface of the multi-agent orchestrator.
  *
  * createOrchestrator(deps) runs the production pipeline (router → builder or director/workers/
  * integrator → QA with fix rounds → librarian) for each RunRequest and streams RunState

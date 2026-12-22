@@ -1,5 +1,5 @@
 /**
- * OWNER: UI studio agent (A8). The Shortcuts tab: the self-improving library (#/shortcuts) and one
+ * The Shortcuts tab: the self-improving library (#/shortcuts) and one
  * shortcut's page (#/shortcuts/<id>). Reads the library through the shortcut service, live.
  */
 import { useEffect } from 'preact/hooks';

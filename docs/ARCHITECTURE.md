@@ -27,7 +27,7 @@ graphics, scenes, movies, games and 3D environments from a prompt. It has two ha
 | `runtime/src/movie/` | Declarative movie composer (`CV.movie`) and 2D characters (`CV.character`) | codevid.js |
 | `runtime/src/recorder/` | `CV.recorder` + record-mode flow (real-time MediaRecorder, frame-stepped smooth export) | codevid.js |
 | `runtime/src/three/` | 3D kit (`CV.three.world()`), bundles three.js, sets `window.THREE` | codevid-3d.js |
-| `runtime/src/export/` | Mediabunny encoder (`window.__CV_EXPORT__`): MP4/WebM via WebCodecs, WebM→MP4 | codevid-export.js |
+| `runtime/src/export/` | Mediabunny encoder (`window.__CV_EXPORT__`): MP4, WebM or MOV via WebCodecs (`probe.ts` picks what this browser can write), real-time recordings → MP4 | codevid-export.js |
 | `runtime/docs/*.md` | Dense per-module references fed to the generating model | — |
 | `runtime/examples/*.js` | Example projects (also used as tests) | — |
 | `runtime/dev/harness.mjs` | Runs a project through the real preview path in headless Chromium | — |
@@ -74,18 +74,18 @@ post-processing → overlays → frame-end hooks) and `ORDER` for draw orders.
 | `src/app/defaults.ts` | Default settings + `mergeDeep`/`normalizeSettings`. |
 | `runtime/src/bridge-protocol.ts` | Preview frame ↔ host messages, boot options, headless reports (shared with the runtime). |
 
-### Modules and owners
-| Path | Owner | Exports (public surface = `index.ts`) |
-|---|---|---|
-| `src/claude/` | A1 claude | `createConnection(settings, env)`, `KNOWN_MODELS`, `pickModelForTier`, `latestModel`, `clampEffort`, `estimateCostUsd`, `detectClaudeApp`, `ClaudeError`, `isClaudeError`, `DEFAULT_MODEL_ID`. `ConnectionEnv.getModels?: () => readonly ModelInfo[]` (optional): the app passes its live model list, so the API connection uses live capabilities (effort levels, adaptive thinking, max output) for models newer than the built-in catalogue. |
-| `src/agents/` | A2 agents | `createOrchestrator(deps)` (+ router, prompts, tools, inline protocol, QA, librarian internals) |
-| `src/preview/` | A3 preview | `createPreviewService(deps)`, `toPreviewProject`, `seedFromId`, `missingIndexRefs(files)` (local scripts/stylesheets index.html loads that don't exist yet: the studio waits for them mid-run) |
-| `src/providers/` + `proxy/` | A4 providers | `createProviderService(getSettings)`, `PROVIDERS`; `proxy/worker.js` optional CORS relay |
-| `src/shortcuts/` | A5 shortcuts | `createShortcutService(deps)` (+ BM25 index, seeds, validation) |
-| `src/storage/`, `src/app/actions.ts`, `src/app/container.ts`, `src/app/pwa.ts`, `scripts/`, `public/manifest.webmanifest`, `public/icons/` | A6 app-core | `createStorage()`, `actions`, `createServices`/`getServices`, service worker plugin, icons |
-| `src/main.tsx`, `src/app.tsx`, `src/ui/shell/`, `src/ui/onboarding/`, `src/ui/projects/`, `src/ui/settings/` | A7 UI shell | `App`, screens |
-| `src/ui/studio/`, `src/ui/shortcuts/` | A8 UI studio | `StudioScreen({projectId})`, `ShortcutsScreen()` |
-| `src/ui/kit/` | shared (contracts) | Design-system components (below). Additive changes only. |
+### Modules
+| Path | Exports (public surface = `index.ts`) |
+|---|---|
+| `src/claude/` | `createConnection(settings, env)`, `KNOWN_MODELS`, `pickModelForTier`, `latestModel`, `clampEffort`, `estimateCostUsd`, `detectClaudeApp`, `ClaudeError`, `isClaudeError`, `DEFAULT_MODEL_ID`. `ConnectionEnv.getModels?: () => readonly ModelInfo[]` (optional): the app passes its live model list, so the API connection uses live capabilities (effort levels, adaptive thinking, max output) for models newer than the built-in catalogue. Inside Claude, Auto asks for a model family instead of a version, so it always gets the newest. |
+| `src/agents/` | `createOrchestrator(deps)` (+ router, prompts, tools, inline protocol, QA, librarian internals). `lint.ts` checks every script before it runs: syntax, names shared between files, and (`api-check.ts`) calls and options that `runtime/src/api.ts` doesn't declare, with the right name in the message. A test holds every example, guide snippet and built-in shortcut to that file, which keeps it truthful. |
+| `src/preview/` | `createPreviewService(deps)`, `toPreviewProject`, `seedFromId`, `missingIndexRefs(files)` (local scripts/stylesheets index.html loads that don't exist yet: the studio waits for them mid-run) |
+| `src/providers/` + `proxy/` | `createProviderService(getSettings)`, `PROVIDERS`; `proxy/worker.js` optional CORS relay |
+| `src/shortcuts/` | `createShortcutService(deps)` (+ BM25 index, seeds, validation) |
+| `src/storage/`, `src/app/actions.ts`, `src/app/container.ts`, `src/app/pwa.ts`, `scripts/`, `public/manifest.webmanifest`, `public/icons/` | `createStorage()`, `actions`, `createServices`/`getServices`, service worker plugin, icons |
+| `src/main.tsx`, `src/app.tsx`, `src/ui/shell/`, `src/ui/onboarding/`, `src/ui/projects/`, `src/ui/settings/` | `App`, screens |
+| `src/ui/studio/`, `src/ui/shortcuts/` | `StudioScreen({projectId})`, `ShortcutsScreen()` |
+| `src/ui/kit/` | Design-system components (below). Additive changes only. |
 
 ### Data flow
 ```
@@ -109,11 +109,14 @@ Hash routes: `#/projects`, `#/studio/<id>[/chat|code|assets|history]`, `#/shortc
 `defaults`, `storage`, `about` (each scrolls to its group; the jump bar keeps the address in step).
 
 ### Two connection modes
+Each place has one: inside Claude it is always the Claude account, everywhere else always an API key
+(`withEnvironmentDefaults` in `src/app/actions-settings.ts`).
 * **API key** (PWA): `@anthropic-ai/sdk` in the browser with the user's key (stored on device only), live
   Models API (new models appear automatically), adaptive thinking, effort, prompt caching, tools, refusal fallback.
 * **Claude account** (artifact build, `npm run build:artifact`): the artifact runtime's `sample` capability — runs on the
-  viewer's own Claude plan, no key. Text only, a handful of tool rounds, so agents write files with the inline
-  file protocol (`src/agents/inline-protocol.ts`). Saving uses the `downloads` capability.
+  viewer's own Claude plan, no key. Text only, a handful of tool rounds, effort low/medium/high, so agents write files
+  with the inline file protocol (`src/agents/inline-protocol.ts`). Saving uses the `downloads` capability (no `.mov`).
+  What the runtime allows: `docs/refs/claude-artifact-runtime.md`.
 
 ### App conventions
 * **Phone first**: 360–430 px wide is the main target; 44 px touch targets; safe-area insets; bottom tab bar;
@@ -181,5 +184,6 @@ whole production build at 390×844 with api.anthropic.com mocked by real SSE str
 onboarding → create → run (router, builder tool loop, headless QA, vision review, librarian) → code, preview,
 history, export, shortcuts → a follow-up change (edit_file, second version, live preview reload) → settings
 persistence, offline reload (the player explains it needs a connection, then recovers by itself); it fails on
-console errors or on the API key reaching any other host. Screenshots land in `--shots` (390×844 @2x). `npm run test:e2e:app` (storage + PWA) and `npm run test:e2e:preview` (preview host +
-real runtime) are the module suites.
+console errors or on the API key reaching any other host. Screenshots land in `--shots` (390×844 @2x).
+`npm run test:e2e:app` (storage + PWA) and `npm run test:e2e:preview` (preview host + real runtime) are the module
+suites; `node tests/shortcuts/validate-seeds.mjs` runs every built-in code shortcut and template.

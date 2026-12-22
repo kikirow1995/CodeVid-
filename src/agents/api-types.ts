@@ -216,11 +216,6 @@ export class ApiTypes {
     }
     return undefined;
   }
-
-  /** The name of a type as the docs know it ("KineticText"), or ''. */
-  nameOf(type: string): string {
-    return this.declared.has(type) ? type : '';
-  }
 }
 
 /** Any of these; ones that aren't objects don't count. */
