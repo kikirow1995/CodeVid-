@@ -235,7 +235,7 @@ describe('ApiConnection.runAgent', () => {
     expect(beta).toBe(true);
     expect(body).toMatchObject({
       model: 'claude-opus-5-5',
-      max_tokens: 64_000,
+      max_tokens: 128_000,
       thinking: { type: 'adaptive', display: 'summarized' },
       output_config: { effort: 'xhigh' },
       cache_control: { type: 'ephemeral' },
@@ -737,6 +737,17 @@ describe('ApiConnection.runAgent', () => {
     expect(result.output).toEqual({ ok: true });
   });
 
+  it('asks again with the schema in the prompt when the answer never fit it', async () => {
+    const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false };
+    const client = new FakeClient([turn({ text: '{"ok":', stop: 'schema_enforcement_failed' }), turn({ text: '```json\n{"ok":true}\n```' })]);
+    const result = await connection(client).runAgent(spec({ outputSchema: schema }));
+    expect(result).toMatchObject({ stopReason: 'end_turn', output: { ok: true }, usage: { input: 20, output: 10 } });
+    const [first, second] = client.requests;
+    expect(second.body.output_config).not.toHaveProperty('format');
+    expect(JSON.stringify(second.body.system)).toContain('matches this JSON schema');
+    expect(second.body.messages).toEqual(first.body.messages); // the failed answer isn't kept
+  });
+
   it('asks for a final JSON block in the system prompt when tools are present', async () => {
     const schema = { type: 'object', properties: { issues: { type: 'array' } } };
     const client = new FakeClient([turn({ text: 'Checked.\n```json\n{"issues":[]}\n```' })]);
@@ -807,6 +818,39 @@ describe('ApiConnection.complete', () => {
     expect(body).toMatchObject({ max_tokens: 16_000, system: 'Classify.', output_config: { effort: 'low', format: { type: 'json_schema', schema } } });
     expect(body).not.toHaveProperty('tools');
     expect(body).not.toHaveProperty('cache_control');
+  });
+
+  it('asks again with the schema in the prompt when the answer never fit it', async () => {
+    const schema = { type: 'object', properties: { kind: { type: 'string' } }, required: ['kind'], additionalProperties: false };
+    const client = new FakeClient([turn({ text: '{"kind":"ga', stop: 'schema_enforcement_failed' }), turn({ text: '{"kind":"game"}' })]);
+    const result = await connection(client).complete({ model: 'claude-opus-5-5', prompt: 'x', jsonSchema: schema });
+    expect(result).toMatchObject({ json: { kind: 'game' }, stopReason: 'end_turn', usage: { input: 20, output: 10 } });
+    expect(client.requests).toHaveLength(2);
+    expect(client.requests[1].body.output_config).not.toHaveProperty('format');
+    expect(client.requests[1].body.system).toContain(JSON.stringify(schema));
+
+    // One more try, not a loop.
+    const stuck = new FakeClient([turn({ text: '', stop: 'schema_enforcement_failed' }), turn({ text: '', stop: 'schema_enforcement_failed' })]);
+    const none = await connection(stuck).complete({ model: 'claude-opus-5-5', prompt: 'x', jsonSchema: schema });
+    expect(none.json).toBeUndefined();
+    expect(stuck.requests).toHaveLength(2);
+  });
+
+  it('reads JSON from the last text block: an earlier one can be unfinished', async () => {
+    const answer = turn({ text: '' });
+    answer.message!.content = ['{"kind":"vid', '{"kind":"game"}'].map((text) => ({ type: 'text', text }) as unknown as WireResponseBlock);
+    const result = await connection(new FakeClient([answer])).complete({ model: 'claude-opus-5-5', prompt: 'x', jsonSchema: { type: 'object' } });
+    expect(result.json).toEqual({ kind: 'game' });
+  });
+
+  it('keeps the refusal fallback for other models when one of them rejects it', async () => {
+    const no = APIError.generate(400, { type: 'error', error: { type: 'invalid_request_error', message: "'claude-opus-9' does not support the `fallbacks` parameter." } }, undefined, new Headers());
+    const client = new FakeClient([{ connect: false, error: no }, turn({ text: 'a', model: 'claude-opus-9' }), turn({ text: 'b', model: 'claude-opus-9' }), turn({ text: 'c' })]);
+    const conn = connection(client);
+    await conn.complete({ model: 'claude-opus-9', prompt: 'x' });
+    await conn.complete({ model: 'claude-opus-9', prompt: 'x' });
+    await conn.complete({ model: 'claude-opus-5-5', prompt: 'x' });
+    expect(client.requests.map((r) => 'fallbacks' in r.body)).toEqual([true, false, false, true]);
   });
 
   it('throws ClaudeError for refusals and API errors', async () => {

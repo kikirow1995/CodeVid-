@@ -46,9 +46,11 @@ describe('catalogue', () => {
     expect(KNOWN_MODELS.map((m) => m.id)).toEqual([
       'claude-fable-5-2',
       'claude-fable-5-1',
+      'claude-opus-5-6',
       'claude-opus-5-5',
       'claude-opus-5',
       'claude-opus-4-8',
+      'claude-sonnet-5-6',
       'claude-sonnet-5-5',
       'claude-sonnet-5',
       'claude-haiku-5-5',
@@ -56,8 +58,8 @@ describe('catalogue', () => {
     ]);
     const byId = Object.fromEntries(KNOWN_MODELS.map((m) => [m.id, m]));
     expect(byId['claude-fable-5-2'].pricing).toMatchObject({ input: 8, output: 40, cacheRead: 0.2 });
-    expect(byId['claude-opus-5-5'].pricing).toMatchObject({ input: 4, output: 20, cacheRead: 0.2 });
-    expect(byId['claude-sonnet-5-5'].pricing).toMatchObject({ input: 2, output: 10, cacheRead: 0.1 });
+    for (const id of ['claude-opus-5-6', 'claude-opus-5-5']) expect(byId[id].pricing).toMatchObject({ input: 4, output: 20, cacheRead: 0.2 });
+    for (const id of ['claude-sonnet-5-6', 'claude-sonnet-5-5']) expect(byId[id].pricing).toMatchObject({ input: 2, output: 10, cacheRead: 0.1 });
     expect(byId['claude-haiku-5-5'].pricing).toMatchObject({ input: 0.1, output: 0.5 });
     expect(byId['claude-haiku-4-5']).toMatchObject({ efforts: [], adaptiveThinking: false, maxInputTokens: 200_000, maxOutputTokens: 64_000 });
     expect(byId['claude-fable-5-2']).toMatchObject({ tier: 'premium', family: 'fable', version: 5.2, source: 'known' });
@@ -65,11 +67,13 @@ describe('catalogue', () => {
   });
 
   it('knows which models take the server-side refusal fallback', () => {
-    for (const id of ['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-fable-5-2']) {
-      expect(supportsServerFallback(id)).toBe(true);
+    for (const id of ['claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-fable-5', 'claude-fable-5-2', 'claude-mythos-5-1']) {
+      expect(supportsServerFallback(id), id).toBe(true);
     }
-    for (const id of ['claude-haiku-5-5', 'claude-sonnet-5', 'claude-opus-4-8', 'claude-opus-6']) {
-      expect(supportsServerFallback(id)).toBe(false);
+    // Releases newer than this catalogue: tried, and dropped again if the API says no.
+    for (const id of ['claude-opus-6', 'claude-sonnet-6-1']) expect(supportsServerFallback(id), id).toBe(true);
+    for (const id of ['claude-haiku-5-5', 'claude-sonnet-5', 'claude-opus-4-8', 'claude-mythos-5', 'some-model']) {
+      expect(supportsServerFallback(id), id).toBe(false);
     }
   });
 
@@ -206,7 +210,7 @@ describe('sorting and picking', () => {
     expect(resolveModel([model('claude-opus-5', { lifecycle: 'retired' }), model('claude-opus-5-5')], 'claude-opus-5', 'fast')?.id).toBe('claude-opus-5-5');
     // Unknown family → tier pick; empty list → catalogue.
     expect(resolveModel(list, 'some-other-model', 'fast')?.id).toBe('claude-haiku-5-5');
-    expect(resolveModel([], 'auto', 'max')?.id).toBe('claude-opus-5-5');
+    expect(resolveModel([], 'auto', 'max')?.id).toBe('claude-opus-5-6');
   });
 });
 

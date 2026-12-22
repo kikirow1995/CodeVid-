@@ -14,7 +14,7 @@ import { currentRuntime } from './app-runtime';
 
 export { DEFAULT_MODEL_ID, KNOWN_MODELS, longPromptPricingFor, modelInfoFor, pricingFor, supportsServerFallback } from './catalogue';
 export { clampEffort, compareNewestFirst, estimateCostUsd, isLongPrompt, latestModel, pickModelForTier, resolveModel, sortModels } from './model-select';
-export { parseModelId, tierForFamily, type ParsedModelId } from './model-id';
+export { displayNameFor, parseModelId, tierForFamily, type ParsedModelId } from './model-id';
 export { mapApiModel, type ApiModelRecord } from './model-map';
 export { ClaudeError, describeError, isClaudeError, redactSecrets } from './errors';
 export { ApiConnection, type ApiConnectionOptions } from './api-connection';

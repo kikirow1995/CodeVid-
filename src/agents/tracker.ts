@@ -4,6 +4,7 @@
  * and the first ~300 characters as they stream), usage and turns.
  */
 import type { AgentEvents, AgentResult, AgentTool, ToolOutput } from '../services';
+import { displayNameFor } from '../claude/model-id';
 import type { AgentRole, AgentState, EffortLevel, ToolCallState, TokenUsage } from '../types';
 import { ZERO_USAGE } from '../types';
 import { extractStringField, parsePartialJson } from './partial-json';
@@ -193,7 +194,7 @@ export class AgentTracker {
       },
       onModelFallback: (info) => {
         this.patch((a) => ({ ...a, model: info.to }));
-        this.store.log('warn', `${this.init.title}: switched from ${info.from} to ${info.to}${info.reason ? ` (${info.reason})` : ''}.`);
+        this.store.log('warn', `${this.init.title}: switched from ${displayNameFor(info.from)} to ${displayNameFor(info.to)}${info.reason ? ` (${info.reason})` : ''}.`);
       },
       onNotice: (message, level) => this.store.log(level === 'warn' ? 'warn' : 'info', `${this.init.title}: ${message}`),
     };

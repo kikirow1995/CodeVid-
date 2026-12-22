@@ -42,10 +42,10 @@ import {
   toSampleTools,
   totalBytes,
 } from './app-turns';
-import { KNOWN_MODELS } from './catalogue';
+import { APP_TIER_MODELS, KNOWN_MODELS } from './catalogue';
 import { ClaudeError, describeError, isAbortError } from './errors';
 import { extractJson } from './json-extract';
-import { parseModelId } from './model-id';
+import { appTierId, appTierOf, parseModelId } from './model-id';
 import { jsonAnswerInstruction } from './request';
 import { safeEmit } from './tool-runner';
 
@@ -100,7 +100,7 @@ export class ClaudeAppConnection implements ClaudeConnection {
   }
 
   async listModels(): Promise<ModelInfo[]> {
-    return KNOWN_MODELS.map((m) => ({ ...m, efforts: [...m.efforts] }));
+    return [...APP_TIER_MODELS, ...KNOWN_MODELS].map((m) => ({ ...m, efforts: [...m.efforts] }));
   }
 
   async runAgent(spec: AgentRunSpec): Promise<AgentResult> {
@@ -164,8 +164,7 @@ export class ClaudeAppConnection implements ClaudeConnection {
           safeEmit(() => events?.onStreamRetry?.(1, 1));
           safeEmit(() => events?.onTurnStart?.(1));
         }),
-        modelTier: tierFor(spec.model, 'agent'),
-        model: spec.model,
+        ...modelOptions(spec.model, 'agent'),
         ...(effort ? { effort } : {}),
         // Calls with tools are never cached: the runtime wants `cache` left out of them.
         ...(tools.length > 0 ? { tools } : { cache: false }),
@@ -173,7 +172,7 @@ export class ClaudeAppConnection implements ClaudeConnection {
       };
       const result = await this.#sample(sample, shaped, options, spec.signal, (notice) => safeEmit(() => events?.onNotice?.(notice, 'warn')));
       text = typeof result.text === 'string' ? result.text : '';
-      const modelUsed = this.#modelUsed(result, spec.model, events);
+      const modelUsed = this.#modelUsed(result, spec.model, 'agent', events);
       const extra: Partial<AgentResultDetails> = { modelUsed };
       if (spec.outputSchema) {
         const output = extractJson(text);
@@ -222,8 +221,7 @@ export class ClaudeAppConnection implements ClaudeConnection {
       const options: SampleOptions = {
         signal: req.signal,
         onText: textDeltas((delta) => req.onTextDelta?.(delta)),
-        modelTier: tierFor(req.model, 'complete'),
-        model: req.model,
+        ...modelOptions(req.model, 'complete'),
         cache: false,
         ...(effort ? { effort } : {}),
         ...(picked.blobs.length > 0 ? { images: picked.blobs } : {}),
@@ -233,7 +231,7 @@ export class ClaudeAppConnection implements ClaudeConnection {
       const out: CompleteResult = {
         text,
         usage: { ...ZERO_USAGE },
-        modelUsed: this.#modelUsed(result, req.model),
+        modelUsed: this.#modelUsed(result, req.model, 'complete'),
         stopReason: result.truncated ? 'max_tokens' : 'end_turn',
       };
       if (req.jsonSchema) {
@@ -312,11 +310,13 @@ export class ClaudeAppConnection implements ClaudeConnection {
     );
   }
 
-  #modelUsed(result: SampleResult, requested: string, events?: ApiAgentEvents): string {
+  #modelUsed(result: SampleResult, requested: string, use: 'agent' | 'complete', events?: ApiAgentEvents): string {
     if (typeof result.modelApplied === 'string' && result.modelApplied) return result.modelApplied;
-    if (result.modelApplied === true || result.modelApplied === undefined) return requested;
-    // The runtime answered with a tier instead of the requested model.
-    const used = `claude-app:${result.modelTierApplied ?? 'default'}`;
+    if (appTierOf(requested)) {
+      if (!result.modelTierApplied || result.modelTierApplied === tierFor(requested, use)) return requested;
+    } else if (result.modelApplied === true || result.modelApplied === undefined) return requested;
+    // The runtime answered with another tier, or with a tier instead of the requested model.
+    const used = appTierId(result.modelTierApplied ?? 'default');
     safeEmit(() => events?.onModelFallback?.({ from: requested, to: used, reason: 'model not available in the Claude app' }));
     return used;
   }
@@ -342,8 +342,18 @@ export function textDeltas(onDelta: (delta: string) => void, onReset?: () => voi
   };
 }
 
+/**
+ * A model the user picked is asked for by name, with its tier as the runtime's fallback. For
+ * Auto only the tier goes out, so Claude uses its newest model there.
+ */
+function modelOptions(modelId: string, use: 'agent' | 'complete'): Pick<SampleOptions, 'model' | 'modelTier'> {
+  return { modelTier: tierFor(modelId, use), ...(appTierOf(modelId) ? {} : { model: modelId }) };
+}
+
 /** Runtime model tier for a model id. Agent work never uses 'quick' (the weakest tier). */
 export function tierFor(modelId: string, use: 'agent' | 'complete'): 'quick' | 'default' | 'complex' {
+  const tier = appTierOf(modelId);
+  if (tier) return tier === 'quick' && use === 'agent' ? 'default' : tier;
   const { family } = parseModelId(modelId);
   if (family === 'opus' || family === 'fable' || family === 'mythos') return 'complex';
   if (family === 'haiku' && use === 'complete') return 'quick';

@@ -3,7 +3,7 @@
  * may be empty or partial), id validation against the live list, effort clamping to what both
  * the model and the connection accept.
  */
-import { DEFAULT_MODEL_ID, KNOWN_MODELS, clampEffort, latestModel, pickModelForTier } from '../claude';
+import { DEFAULT_MODEL_ID, KNOWN_MODELS, clampEffort, displayNameFor, latestModel, pickModelForTier } from '../claude';
 import type { EffortLevel, ModelFamily, ModelInfo, ModelTier } from '../types';
 import { EFFORT_LEVELS } from '../types';
 
@@ -122,5 +122,5 @@ export function nearest(effort: EffortLevel, allowed: readonly EffortLevel[]): E
 }
 
 export function modelLabel(models: ModelInfo[], id: string): string {
-  return findModel(models, id)?.displayName ?? id;
+  return findModel(models, id)?.displayName ?? displayNameFor(id);
 }

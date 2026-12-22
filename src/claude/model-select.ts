@@ -9,8 +9,9 @@ import { compareVersionsDesc, parseModelId } from './model-id';
 
 const FAMILY_ORDER: ModelFamily[] = ['fable', 'mythos', 'opus', 'sonnet', 'haiku', 'other'];
 
-/** Newest first: by parsed version, then release time, then id. */
+/** Newest first: "newest of its tier" entries, then by parsed version, release time and id. */
 export function compareNewestFirst(a: ModelInfo, b: ModelInfo): number {
+  if (!a.newestOfTier !== !b.newestOfTier) return a.newestOfTier ? -1 : 1;
   const byVersion = compareVersionsDesc(parseModelId(a.id), parseModelId(b.id));
   if (byVersion !== 0) return byVersion;
   const at = a.createdAt ? Date.parse(a.createdAt) : NaN;

@@ -9,6 +9,7 @@ import type {
   TokenUsage,
 } from '../../../types';
 import type { PreviewError } from '../../../types';
+import { displayNameFor } from '../../../claude/model-id';
 import { pluralize } from '../../kit/format';
 
 const FAMILY_NAMES: Record<string, string> = {
@@ -20,7 +21,7 @@ const FAMILY_NAMES: Record<string, string> = {
 };
 
 /**
- * Short, friendly model name: "Opus 5.5".
+ * Short, friendly model name: "Opus 5.6".
  * Uses the live catalogue when it knows the id, otherwise parses ids like
  * "claude-opus-5-5", "claude-sonnet-4-5-20250929" or "claude-3-5-haiku-20241022".
  */
@@ -30,7 +31,7 @@ export function shortModelName(id: string, models: readonly ModelInfo[] = []): s
   const bare = id.replace(/^claude-/i, '').replace(/-\d{8}$/, '').replace(/@.*$/, '');
   const parts = bare.split('-');
   const familyIdx = parts.findIndex((p) => FAMILY_NAMES[p.toLowerCase()]);
-  if (familyIdx === -1) return id;
+  if (familyIdx === -1) return displayNameFor(id);
   const family = FAMILY_NAMES[parts[familyIdx].toLowerCase()];
   const numeric = (list: string[]) => list.filter((p) => /^\d{1,2}$/.test(p));
   const after = numeric(parts.slice(familyIdx + 1));

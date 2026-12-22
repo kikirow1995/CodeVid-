@@ -8,6 +8,7 @@ import { fitSchema, foldSystem } from './app-turns';
 import { KNOWN_MODELS } from './catalogue';
 import { isClaudeError } from './errors';
 import { detectClaudeApp } from './index';
+import { pickModelForTier } from './model-select';
 
 type SampleImpl = (input: SampleTurn[], options: SampleOptions) => Promise<SampleResult>;
 
@@ -332,6 +333,25 @@ describe('ClaudeAppConnection.runAgent', () => {
     expect(onModelFallback).toHaveBeenCalledWith(expect.objectContaining({ from: 'claude-opus-5-5', to: 'claude-app:default' }));
   });
 
+  it('asks for a tier only when the app chose the model, so Claude uses its newest one', async () => {
+    const { runtime, calls } = fakeRuntime(answer('ok', { modelApplied: undefined }));
+    const onModelFallback = vi.fn();
+    const auto = spec({ model: 'claude-app:complex', events: { onModelFallback } });
+    expect((await new ClaudeAppConnection({ runtime }).runAgent(auto)).modelUsed).toBe('claude-app:complex');
+    expect(calls[0].options.modelTier).toBe('complex');
+    expect(calls[0].options).not.toHaveProperty('model');
+    await new ClaudeAppConnection({ runtime }).complete({ model: 'claude-app:quick', prompt: 'x' });
+    expect(calls[1].options.modelTier).toBe('quick');
+    expect(calls[1].options).not.toHaveProperty('model');
+    expect(onModelFallback).not.toHaveBeenCalled();
+
+    const named = fakeRuntime(answer('ok', { modelApplied: 'claude-opus-7' }));
+    expect((await new ClaudeAppConnection({ runtime: named.runtime }).runAgent(auto)).modelUsed).toBe('claude-opus-7');
+    const lower = fakeRuntime(answer('ok', { modelApplied: undefined, modelTierApplied: 'default' }));
+    expect((await new ClaudeAppConnection({ runtime: lower.runtime }).runAgent(auto)).modelUsed).toBe('claude-app:default');
+    expect(onModelFallback).toHaveBeenCalledTimes(1);
+  });
+
   it('parses a final JSON answer when an output schema is given', async () => {
     const { runtime, calls } = fakeRuntime(answer('Done.\n```json\n{"ok":true}\n```'));
     const result = await new ClaudeAppConnection({ runtime }).runAgent(spec({ outputSchema: { type: 'object' } }));
@@ -416,7 +436,10 @@ describe('ClaudeAppConnection runtime loading', () => {
   it('lists the built-in catalogue', async () => {
     const { runtime } = fakeRuntime(answer('x'));
     const models = await new ClaudeAppConnection({ runtime }).listModels();
-    expect(models.map((m) => m.id)).toEqual(KNOWN_MODELS.map((m) => m.id));
+    // First what Auto uses ("the newest of a tier"), then the models a user can pick.
+    expect(models.filter((m) => m.newestOfTier).map((m) => m.id)).toEqual(['claude-app:complex', 'claude-app:default', 'claude-app:quick']);
+    expect(models.filter((m) => !m.newestOfTier).map((m) => m.id)).toEqual(KNOWN_MODELS.map((m) => m.id));
+    expect((['max', 'balanced', 'fast'] as const).map((tier) => pickModelForTier(models, tier)?.id)).toEqual(['claude-app:complex', 'claude-app:default', 'claude-app:quick']);
     expect(models.every((m) => m.source === 'known')).toBe(true);
   });
 });

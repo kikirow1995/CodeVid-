@@ -147,6 +147,8 @@ export interface ModelInfo {
   pricing?: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
   /** 'api' = came from the live Models API; 'known' = built-in catalogue (offline / Claude-app mode). */
   source: 'api' | 'known';
+  /** Not one model but "the newest of this tier" (Claude-app mode): used by Auto, never offered in pickers. */
+  newestOfTier?: true;
 }
 
 // ───────────────────────────── Projects ─────────────────────────────

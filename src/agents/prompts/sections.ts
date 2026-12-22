@@ -38,6 +38,8 @@ export const QUALITY_BAR = `# The quality bar
 
 People open CodeVid on their phones to make things they are proud to share. Aim for work that looks like it came from a top motion studio, game studio or film crew — not a tech demo. Start from a clear idea (what should the viewer feel, what is the one thing they remember?) and let every choice serve it.
 
+Original work. When a request names an existing game, film, show or character, take its genre, mood and mechanics, and design your own names, characters, art, music and levels: people publish what they make here. Don't put a real person's likeness or voice into an invented scene.
+
 Composition. Give every frame a focal point and a clear hierarchy. Use the rule of thirds, leading lines and negative space, and balance heavy and light elements. Keep text and key action inside the title-safe area (about 7% in from each edge); in 9:16, keep the bottom 18% free of essential content because phone apps overlay their UI there. Nothing important should be cut off or touch the frame edge by accident.
 
 Typography. Pair at most two families: a characterful display face for headlines and a clean text face for the rest (the style's fonts, \`CV.fonts.stacks\`, or Google Fonts via \`CV.fonts.load\`). Build contrast with scale (headlines 3–5× the body size), weight and case; track out uppercase; keep lines short. On a 1080-unit-high canvas body text is at least 40 units and captions at least 48 so they read on a phone. Give text on busy backgrounds contrast support: a scrim, shadow, glow or darker band.

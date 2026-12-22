@@ -39,7 +39,8 @@ export function familyFromId(id: string): ModelFamily {
 }
 
 /** Newest usable model of a family (src/claude decides; local fallback while it is a stub). */
-export function newestOfFamily(list: ModelInfo[], family: ModelFamily): ModelInfo | undefined {
+export function newestOfFamily(all: ModelInfo[], family: ModelFamily): ModelInfo | undefined {
+  const list = all.filter((m) => !m.newestOfTier);
   try {
     const picked = latestModel(list, family);
     if (picked) return picked;

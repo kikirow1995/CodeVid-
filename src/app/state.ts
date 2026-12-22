@@ -75,7 +75,7 @@ export const modelsState = signal<{ status: 'idle' | 'loading' | 'ready' | 'erro
   source: 'known',
 });
 /** Active (non-retired) models, newest first per family. */
-export const activeModels = computed(() => models.value.filter((m) => m.lifecycle !== 'retired'));
+export const activeModels = computed(() => models.value.filter((m) => m.lifecycle !== 'retired' && !m.newestOfTier));
 
 // ───────────────────────────── Projects ─────────────────────────────
 

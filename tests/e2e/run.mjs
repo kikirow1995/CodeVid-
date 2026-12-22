@@ -253,7 +253,7 @@ async function main() {
       const pills = await page.locator('.ob-models li').allInnerTexts();
       check(
         'models listed from the mocked Models API',
-        /Connected\. 4 models available/.test(found) && ['Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5', 'Fable 5.2'].every((n) => pills.includes(n)),
+        found.includes(`Connected. ${MODELS.length} models available`) && ['Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5', 'Fable 5.2'].every((n) => pills.includes(n)) && !pills.includes('Opus 5.5'),
         `${found.match(/Connected[^.]*\.[^.]*\./)?.[0] ?? 'no status'} | ${pills.join(', ')}`,
       );
       check('the Models API was called with the key', mock.log.some((e) => e.role === 'models'));
@@ -529,7 +529,7 @@ async function main() {
       const options = (await page.locator('.st-models').innerText()).replace(/\s+/g, ' ');
       check(
         'Models section offers the live models from the API',
-        /Live list from Anthropic/.test(live) && ['Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5', 'Fable 5.2'].every((n) => options.includes(n)),
+        /Live list from Anthropic/.test(live) && ['Opus 5.6', 'Opus 5.5', 'Sonnet 5.6', 'Haiku 5.5', 'Fable 5.2'].every((n) => options.includes(n)),
         options.slice(0, 220),
       );
       await page.keyboard.press('Escape');

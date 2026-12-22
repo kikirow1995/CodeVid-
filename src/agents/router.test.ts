@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { CompleteRequest, ConnectionCapabilities } from '../services';
-import type { RunRequest } from '../types';
-import { ClaudeError } from '../claude';
+import type { ModelInfo, RunRequest } from '../types';
+import { ClaudeAppConnection, ClaudeError } from '../claude';
 import { decideRun, heuristicClassify, sanitizeClassification, wantsRouterCall } from './router';
 import { API_CAPS, APP_CAPS, FakeConnection, TEST_MODELS, agentResult, completeResult, makeProject, makeRequest, makeSettings } from './testing/fakes';
 
-function input(o: { request?: Partial<RunRequest>; caps?: ConnectionCapabilities; answer?: (req: CompleteRequest) => unknown; allowPremium?: boolean; timeoutMs?: number }) {
+function input(o: { request?: Partial<RunRequest>; caps?: ConnectionCapabilities; answer?: (req: CompleteRequest) => unknown; models?: ModelInfo[]; timeoutMs?: number }) {
   const project = makeProject();
   const calls: CompleteRequest[] = [];
   const connection = new FakeConnection(o.caps ?? API_CAPS, (spec) => agentResult(spec), async (req) => {
@@ -25,7 +25,7 @@ function input(o: { request?: Partial<RunRequest>; caps?: ConnectionCapabilities
         request,
         project,
         connection,
-        models: TEST_MODELS,
+        models: o.models ?? TEST_MODELS,
         settings: makeSettings(),
         mediaAvailable: {},
         signal: new AbortController().signal,
@@ -55,6 +55,19 @@ describe('decideRun', () => {
       auto: { model: true, effort: true, agents: true, kind: true },
     });
     expect(out.decision.reasoning).toMatch(/^A full platformer with levels\. A team of 5 agents/);
+  });
+
+  it('leaves the exact model to Claude in Claude-account mode, unless the user picked one', async () => {
+    const models = await new ClaudeAppConnection().listModels();
+    const auto = input({ caps: APP_CAPS, models, answer: () => CLASSIFIED });
+    const { decision } = await auto.run();
+    expect(auto.calls[0].model).toBe('claude-app:quick');
+    expect(decision).toMatchObject({ leadModel: 'claude-app:complex', workerModel: 'claude-app:complex' });
+    expect(decision.reasoning).toContain('Newest strong model');
+
+    const prefs = { model: 'claude-opus-5-5', effort: 'auto', agents: 'auto', allowPremium: false, refusalFallback: true } as const;
+    const picked = input({ caps: APP_CAPS, models, request: { prefs }, answer: () => CLASSIFIED });
+    expect((await picked.run()).decision.leadModel).toBe('claude-opus-5-5');
   });
 
   it('picks premium leads only when allowed', async () => {

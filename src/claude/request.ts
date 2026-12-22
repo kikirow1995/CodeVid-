@@ -25,10 +25,13 @@ export function jsonAnswerInstruction(schema: Record<string, unknown>): string {
   );
 }
 
+/** Stop reason of models after 5.5 when their answer never matched the requested JSON schema. */
+export const SCHEMA_FAILED = 'schema_enforcement_failed';
+
 export type OptionalFeature = 'eager_input_streaming' | 'fallbacks' | 'cache_control' | 'format' | 'effort' | 'thinking_display' | 'thinking';
 
 /** Features a gateway/endpoint rejects for every model, vs. ones a particular model rejects. */
-const CONNECTION_WIDE: ReadonlySet<OptionalFeature> = new Set(['eager_input_streaming', 'fallbacks', 'cache_control']);
+const CONNECTION_WIDE: ReadonlySet<OptionalFeature> = new Set(['eager_input_streaming', 'cache_control']);
 
 const FEATURE_LABEL: Record<OptionalFeature, string> = {
   eager_input_streaming: 'streamed tool input',

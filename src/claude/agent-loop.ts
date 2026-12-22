@@ -15,6 +15,7 @@ import {
   DEFAULT_EFFORT,
   fallbackSwitch,
   jsonAnswerInstruction,
+  SCHEMA_FAILED,
   sendWithNegotiation,
   turnUsage,
   type FeatureMemory,
@@ -25,6 +26,7 @@ import {
   appendUser,
   echoableContent,
   isToolUse,
+  lastTextOf,
   pendingToolUses,
   readTranscript,
   safeInput,
@@ -34,8 +36,13 @@ import {
 } from './transcript';
 import type { AnthropicLike, WireResponse, WireTextBlock, WireToolResult } from './wire';
 
-/** Output cap per agent response unless the spec sets one (also assumed for unknown models). */
-export const MAX_AGENT_OUTPUT_TOKENS = 64_000;
+/**
+ * Output cap per agent response unless the spec sets one: thinking and whole files share it, so it
+ * is as high as current models go.
+ */
+export const MAX_AGENT_OUTPUT_TOKENS = 128_000;
+/** The cap for a model whose own limit isn't known. */
+const SAFE_AGENT_OUTPUT_TOKENS = 64_000;
 
 /** @deprecated AgentEvents carries onStreamRetry now; kept for existing imports. */
 export type ApiAgentEvents = AgentEvents;
@@ -96,10 +103,12 @@ export async function runAgentLoop(spec: AgentRunSpec, deps: AgentLoopDeps): Pro
 
     const tools = uniqueTools(spec.tools, notice);
     const toolMap = new Map(tools.map((t) => [t.name, t]));
-    const maxTokens = spec.maxTokens ?? Math.min(model.maxOutputTokens ?? MAX_AGENT_OUTPUT_TOKENS, MAX_AGENT_OUTPUT_TOKENS);
+    const maxTokens = spec.maxTokens ?? Math.min(model.maxOutputTokens ?? SAFE_AGENT_OUTPUT_TOKENS, MAX_AGENT_OUTPUT_TOKENS);
 
+    let schemaFailed = false;
+    let answer = '';
     const build = () => {
-      const useFormat = !!spec.outputSchema && tools.length === 0 && model.structuredOutputs && !features.isOff('format', spec.model);
+      const useFormat = !!spec.outputSchema && tools.length === 0 && model.structuredOutputs && !schemaFailed && !features.isOff('format', spec.model);
       const system: WireTextBlock[] = [];
       // The stable system prompt carries the cache breakpoint; volatile context lives in messages.
       if (spec.system.trim()) system.push({ type: 'text', text: spec.system, cache_control: { type: 'ephemeral' } });
@@ -122,7 +131,7 @@ export async function runAgentLoop(spec: AgentRunSpec, deps: AgentLoopDeps): Pro
 
     const structuredOutput = (): Partial<AgentResultDetails> => {
       if (!spec.outputSchema) return {};
-      const output = extractJson(lastText);
+      const output = extractJson(answer) ?? extractJson(lastText);
       if (output === undefined) notice("Claude's final answer didn't contain the requested JSON.", 'warn');
       return output === undefined ? {} : { output };
     };
@@ -201,8 +210,16 @@ export async function runAgentLoop(spec: AgentRunSpec, deps: AgentLoopDeps): Pro
         });
       }
 
+      if (stop === SCHEMA_FAILED && !schemaFailed) {
+        // The answer never fit the schema: drop it and ask again with the schema in the prompt.
+        endUnrun('Not run: the answer was dropped.');
+        schemaFailed = true;
+        continue;
+      }
+
       if (content.length > 0) messages.push(toAssistantMessage(content));
       lastText = textOf(content);
+      answer = lastTextOf(content);
       if (lastText) fullText = fullText ? `${fullText}\n\n${lastText}` : lastText;
 
       if (stop === 'model_context_window_exceeded') {

@@ -39,6 +39,7 @@ describe('model names', () => {
     expect(shortModelName('claude-3-5-haiku-20241022')).toBe('Haiku 3.5');
     expect(shortModelName('claude-fable-1')).toBe('Fable 1');
     expect(shortModelName('some-other-model')).toBe('some-other-model');
+    expect(shortModelName('claude-app:complex')).toBe('Newest strong model');
   });
 });
 

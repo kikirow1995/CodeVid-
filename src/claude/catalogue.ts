@@ -4,9 +4,9 @@
  * Live data from the Models API always wins; this only fills gaps.
  */
 import type { EffortLevel, ModelFamily, ModelInfo } from '../types';
-import { baseModelId, displayNameFor, parseModelId, tierForFamily } from './model-id';
+import { appTierId, type AppTier, baseModelId, displayNameFor, parseModelId, tierForFamily } from './model-id';
 
-export const DEFAULT_MODEL_ID = 'claude-opus-5-5';
+export const DEFAULT_MODEL_ID = 'claude-opus-5-6';
 
 type Pricing = NonNullable<ModelInfo['pricing']>;
 
@@ -20,11 +20,13 @@ const PRICING: Record<string, Pricing> = {
   'claude-mythos-5-1': price(10, 50, 0.25),
   'claude-fable-5': price(10, 50, 1),
   'claude-mythos-5': price(10, 50, 1),
+  'claude-opus-5-6': price(4, 20, 0.2),
   'claude-opus-5-5': price(4, 20, 0.2),
   'claude-opus-5': price(5, 25, 0.5),
   'claude-opus-4-8': price(5, 25, 0.5),
   'claude-opus-4-7': price(5, 25, 0.5),
   'claude-opus-4-6': price(5, 25, 0.5),
+  'claude-sonnet-5-6': price(2, 10, 0.1),
   'claude-sonnet-5-5': price(2, 10, 0.1),
   'claude-sonnet-5': price(2, 10, 0.2),
   'claude-sonnet-4-6': price(3, 15, 0.3),
@@ -56,13 +58,16 @@ export function longPromptPricingFor(modelId: string): { above: number; pricing:
 }
 
 /**
- * Models that accept the server-side refusal fallback (`fallbacks: 'default'`, beta
- * server-side-fallback-2026-07-01). Others reject the parameter, so keep this list exact.
+ * First version of each family that accepts the server-side refusal fallback (`fallbacks: 'default'`,
+ * beta server-side-fallback-2026-07-01). Newer releases are assumed to accept it too: one that
+ * doesn't answers with a 400, and the request is re-sent without it (see request.ts).
  */
-const SERVER_FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-fable-5-2']);
+const SERVER_FALLBACK_SINCE: Partial<Record<ModelFamily, number>> = { fable: 5, mythos: 5.1, opus: 5, sonnet: 5.5 };
 
 export function supportsServerFallback(modelId: string): boolean {
-  return SERVER_FALLBACK_MODELS.has(baseModelId(modelId));
+  const { family, version } = parseModelId(modelId);
+  const since = SERVER_FALLBACK_SINCE[family];
+  return since !== undefined && version >= since;
 }
 
 export interface Capabilities {
@@ -129,15 +134,25 @@ function known(id: string, displayName: string, overrides: Partial<Capabilities>
 export const KNOWN_MODELS: ModelInfo[] = [
   known('claude-fable-5-2', 'Claude Fable 5.2'),
   known('claude-fable-5-1', 'Claude Fable 5.1'),
+  known('claude-opus-5-6', 'Claude Opus 5.6'),
   known('claude-opus-5-5', 'Claude Opus 5.5'),
   known('claude-opus-5', 'Claude Opus 5'),
   known('claude-opus-4-8', 'Claude Opus 4.8'),
+  known('claude-sonnet-5-6', 'Claude Sonnet 5.6'),
   known('claude-sonnet-5-5', 'Claude Sonnet 5.5'),
   known('claude-sonnet-5', 'Claude Sonnet 5'),
   known('claude-haiku-5-5', 'Claude Haiku 5.5'),
   // Budget-only thinking (no adaptive), no effort parameter.
   known('claude-haiku-4-5', 'Claude Haiku 4.5', { efforts: [], adaptiveThinking: false, maxInputTokens: 200_000, maxOutputTokens: 64_000 }),
 ];
+
+function newestOfTier(tier: AppTier, family: ModelFamily): ModelInfo {
+  const id = appTierId(tier);
+  return { ...known(id, displayNameFor(id)), family, tier: tierForFamily(family), maxInputTokens: undefined, maxOutputTokens: undefined, newestOfTier: true };
+}
+
+/** What Auto uses in Claude-account mode, so a new release is used without an app update. */
+export const APP_TIER_MODELS: ModelInfo[] = [newestOfTier('complex', 'opus'), newestOfTier('default', 'sonnet'), newestOfTier('quick', 'haiku')];
 
 export function knownModel(modelId: string): ModelInfo | undefined {
   const base = baseModelId(modelId);

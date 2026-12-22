@@ -26,6 +26,11 @@ export function textOf(content: readonly WireResponseBlock[]): string {
   return content.filter(isTextBlock).map((b) => b.text).join('');
 }
 
+/** The last text block: where a structured answer is (an earlier block can hold unfinished JSON). */
+export function lastTextOf(content: readonly WireResponseBlock[]): string {
+  return content.filter(isTextBlock).at(-1)?.text ?? '';
+}
+
 /** AgentMessage content → wire blocks. Empty text is dropped (the API rejects it); images need vision. */
 export function toWireContent(content: AgentMessage['content'], vision: boolean): WireBlock[] {
   const blocks = typeof content === 'string' ? [{ type: 'text' as const, text: content }] : content;

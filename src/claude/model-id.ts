@@ -68,8 +68,26 @@ export function baseModelId(id: string): string {
   return id.trim().replace(/@.*$/, '').replace(/-\d{8}$/, '');
 }
 
+/**
+ * Claude-account mode has no live model list, so for a model the app chose itself it asks for a
+ * tier and Claude answers with its newest model there. Ids `claude-app:<tier>` stand for that.
+ */
+const APP_TIERS = { quick: 'Newest quick model', default: 'Newest standard model', complex: 'Newest strong model' } as const;
+export type AppTier = keyof typeof APP_TIERS;
+
+export function appTierId(tier: string): string {
+  return `claude-app:${tier}`;
+}
+
+export function appTierOf(id: string): AppTier | undefined {
+  const tier = /^claude-app:(\w+)$/.exec(id)?.[1];
+  return tier && tier in APP_TIERS ? (tier as AppTier) : undefined;
+}
+
 /** Readable name for ids the Models API didn't describe: `claude-opus-6` → "Claude Opus 6". */
 export function displayNameFor(id: string): string {
+  const tier = appTierOf(id);
+  if (tier) return APP_TIERS[tier];
   const p = parseModelId(id);
   if (p.family === 'other' || !Number.isFinite(p.major)) return id;
   const family = p.family.charAt(0).toUpperCase() + p.family.slice(1);
