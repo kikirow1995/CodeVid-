@@ -13,21 +13,24 @@ import { ClockImpl } from './clock';
 import { createColorApi, type ColorInternal } from './color';
 import { installCoreApi } from './cv-api';
 import { createDebug, type DebugApi } from './debug';
-import { Diagnostics } from './diagnostics';
+import { Diagnostics, projectCaller } from './diagnostics';
 import { Driver } from './driver';
 import { EASES, resolveEase } from './ease';
 import { HeadlessRunner } from './headless';
 import { createLib } from './lib';
 import { createLoaders } from './load';
+import { LoadTracker } from './loads';
 import { MediaDriver } from './media';
 import { createNoise, type NoiseInternal } from './noise';
 import { createPhaseLists, type PhaseLists } from './phases';
 import { SeededRng } from './rng';
+import { seedMathRandom } from './seeded-random';
 import { StageImpl } from './stage';
 import { StartSequence } from './start';
 import { installVirtualTime, type VirtualTime } from './time';
 import { Timers } from './timers';
 import { TweenSystem } from './tweens';
+import { UserTimers } from './user-timers';
 import { createYield, deferred, isNum, VERSION, type LogLevel } from './util';
 
 const VALID_PHASES = new Set<Phase>(['update', 'draw', 'post', 'overlay']);
@@ -43,6 +46,8 @@ export class CoreKernel implements Kernel {
   readonly bootReal: number;
   readonly real: RealTime;
   readonly vtime: VirtualTime;
+  readonly userTimers: UserTimers;
+  readonly loads: LoadTracker;
   readonly bridge: Bridge;
   readonly diag: Diagnostics;
   readonly clock: ClockImpl;
@@ -70,6 +75,8 @@ export class CoreKernel implements Kernel {
   private events = new Map<KernelEvent, (() => void)[]>();
   private warned = new Set<string>();
   private _started = false;
+  /** Until the t = 0 frame has run: timers and timelines made now belong to the piece's timeline. */
+  private loading = true;
   private finalized = false;
   private resolveStarted: () => void;
   private rngCounter = 0;
@@ -102,15 +109,32 @@ export class CoreKernel implements Kernel {
     });
     this.diag.installConsole();
     this.diag.installGlobalHandlers();
+    this.loads = new LoadTracker(this.real, this.warn);
+    this.userTimers = new UserTimers({
+      real: this.real,
+      engineMs: () => (this.clock ? this.clock.engineTime * 1000 : 0),
+      stepping: () => !!this.driver && this.driver.stepping,
+      onError: (err) => this.reportError(err, 'error'),
+      onDelayed: (name, ms) => this.hintTimer(name, ms),
+    });
+    this.userTimers.install(window);
+    seedMathRandom(isNum(boot.seed) ? boot.seed : 1, (site) =>
+      this.warn(
+        'math-random',
+        `[CodeVid] Math.random() in ${site.file}:${site.line} gives the same numbers on every run here — use CV.random or CV.rng('name'), which stay in step when other code changes`,
+      ),
+    );
 
     // 3. Clock, media, timers, tweens.
     this.clock = new ClockImpl({
       mode: this.mode,
       standalone: this.standalone,
+      isStarted: () => this._started,
       emit: (ev) => this.emit(ev),
       isManual: () => !!this.driver && this.driver.manual,
       advanceTo: (t) => this.driver.advanceTo(t),
       requestReload: (startAt, paused) => this.post({ type: 'cv:request-reload', channel: boot.channel, startAt, paused }),
+      reloadPage: () => this.reloadPage(),
       onPlayState: (playing) => this.media.onPlayState(playing),
       onSeekDone: () => this.bridge.sendTime(true),
       onRewind: (span) => {
@@ -127,14 +151,15 @@ export class CoreKernel implements Kernel {
     });
     this.media = new MediaDriver({
       real: this.real,
+      time: () => this.clock.time,
       engineTime: () => this.clock.engineTime,
       isVirtual: () => this.driver.manual,
       deterministic: () => this.mode !== 'interactive' || !this._started,
       playing: () => this.clock.playing,
-      warn: this.warn,
+      after: (seconds, fn) => void this.timers.after(seconds, fn),
     });
     const onUserError = (err: unknown) => this.reportError(err, 'error');
-    this.timers = new Timers(() => this.clock, () => !this._started, onUserError, this.warn);
+    this.timers = new Timers(() => this.clock, () => this.loading, onUserError, this.warn);
     this.random = new SeededRng(isNum(boot.seed) ? boot.seed : 1);
     this.noise = createNoise(isNum(boot.seed) ? boot.seed : 1);
     this.color = createColorApi({ random: () => this.random, warn: this.warn });
@@ -146,7 +171,7 @@ export class CoreKernel implements Kernel {
       defaultEase: this.defaultEase,
       resolveEase: (e: Ease | undefined) => resolveEase(e, this.defaultEase(), this.warn),
       nextRng: () => this.deriveRng(),
-      loading: () => !this._started,
+      loading: () => this.loading,
     });
     this.phases.update.add(() => this.tweens.update(), -1000);
 
@@ -158,10 +183,15 @@ export class CoreKernel implements Kernel {
         phases: this.phases,
         timers: this.timers,
         vtime: this.vtime,
+        userTimers: this.userTimers,
+        loads: this.loads,
         media: this.media,
         stage: () => this._stage,
         reportError: (err, kind) => this.reportError(err, kind ?? 'runtime'),
         emit: (ev) => this.emit(ev),
+        onFirstFrame: () => {
+          this.loading = false;
+        },
         yieldNow: this.yieldNow,
       },
       this.mode !== 'interactive',
@@ -171,7 +201,7 @@ export class CoreKernel implements Kernel {
     this.startSeq = new StartSequence(this);
     const holdHost = {
       hold: (p: Promise<unknown>, label: string) => this.hold(p, label),
-      isStarted: () => this._started,
+      requestRender: () => this.driver.requestRender(),
       warn: this.warn,
     };
     this.assets = new Assets(boot.assets, holdHost);
@@ -375,6 +405,18 @@ export class CoreKernel implements Kernel {
     this.log('warn', message);
   };
 
+  /** One hint per piece: a hand-written delay works, but knows nothing about pause, seek and loops. */
+  private hintTimer(name: 'setTimeout' | 'setInterval', ms: number): void {
+    if (ms < 100 || this.warned.has('user-timer')) return;
+    const site = projectCaller(new Error().stack);
+    if (!site) return;
+    const s = Math.round(ms) / 1000;
+    this.warn(
+      'user-timer',
+      `[CodeVid] ${name}(…, ${Math.round(ms)}) in ${site.file}:${site.line} ignores pause and loops in the preview — use ${name === 'setInterval' ? `CV.every(${s}, fn)` : `CV.after(${s}, fn)`}`,
+    );
+  }
+
   reportError(err: unknown, kind: SerializedError['kind'] = 'runtime'): void {
     try {
       const rec = this.diag.report(err, kind);
@@ -395,7 +437,8 @@ export class CoreKernel implements Kernel {
   // ───────────── Kernel: start-up ─────────────
 
   hold(p: Promise<unknown>, label: string): void {
-    this.startSeq.hold(p, label);
+    if (this.startSeq.finished) this.loads.add(p, label);
+    else this.startSeq.hold(p, label);
   }
 
   get isStarted(): boolean {
@@ -433,6 +476,21 @@ export class CoreKernel implements Kernel {
     else this.real.setTimeout(begin, 0);
   }
 
+  /**
+   * Standalone page: start over by reloading. Not when this page itself came from a reload and
+   * has barely run: a piece that restarts right after starting would reload for ever.
+   */
+  private reloadPage(): boolean {
+    try {
+      const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+      if (nav?.type === 'reload' && this.clock.engineTime < 1) return false;
+      location.reload();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private async startUp(): Promise<void> {
     try {
       await this.startSeq.run();
@@ -447,6 +505,7 @@ export class CoreKernel implements Kernel {
     } catch (err) {
       this.reportError(err, 'runtime');
     }
+    this.loading = false;
     this._started = true;
     this.resolveStarted();
     this.emit('start');

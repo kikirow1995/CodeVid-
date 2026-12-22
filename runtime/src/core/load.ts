@@ -1,7 +1,8 @@
 /**
  * CV.asset / CV.assets / CV.load: typed loaders over the asset registry. Loads started before the
- * piece starts hold 'started', so the first frame already has them. Missing names reject with a
- * message listing what exists.
+ * piece starts hold 'started', so the first frame already has them; later ones hold the next
+ * stepped frame, so a check or export shows them at the moment they were asked for. Missing names
+ * reject with a message listing what exists.
  */
 import type { AssetInfo, LoadApi } from '../api';
 import type { AssetRecord } from '../kernel';
@@ -10,7 +11,6 @@ import { loadImageUrl, type Assets } from './assets';
 export interface LoadHost {
   readonly assets: Assets;
   hold(p: Promise<unknown>, label: string): void;
-  isStarted(): boolean;
   /** CV.audio.ctx when the audio module is present. */
   audioContext(): BaseAudioContext | null;
   registerVideo(v: HTMLVideoElement): void;
@@ -31,7 +31,7 @@ export function createLoaders(host: LoadHost): {
   let decodeCtx: BaseAudioContext | null = null;
 
   const held = <T>(p: Promise<T>, label: string): Promise<T> => {
-    if (!host.isStarted()) host.hold(p, label);
+    host.hold(p, label);
     return p;
   };
 

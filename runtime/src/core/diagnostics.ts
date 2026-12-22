@@ -15,10 +15,12 @@ export interface DiagnosticsHost {
   realNow(): number;
 }
 
-interface StackFrame {
+export interface StackFrame {
   file: string;
   line: number;
   column: number;
+  /** Loaded from a URL (a CDN library), not written by the project. */
+  remote?: boolean;
 }
 
 const RUNTIME_FILE = /^codevid(-3d|-export)?\.js$/;
@@ -45,7 +47,9 @@ export function parseStack(stack: string): StackFrame[] {
     if (!m) continue;
     const file = normalizeSource(m[1]);
     if (!file) continue;
-    frames.push({ file, line: Number(m[2]), column: Number(m[3]) });
+    const frame: StackFrame = { file, line: Number(m[2]), column: Number(m[3]) };
+    if (/^https?:/i.test(m[1].trim())) frame.remote = true;
+    frames.push(frame);
   }
   return frames;
 }
@@ -55,6 +59,16 @@ export function userFrame(stack: string | undefined): StackFrame | undefined {
   if (!stack) return undefined;
   const frames = parseStack(stack);
   return frames.find((f) => !RUNTIME_FILE.test(f.file)) ?? frames[0];
+}
+
+/**
+ * The project code that called a browser function the core replaces, or undefined when the caller
+ * is a library or another runtime bundle. `stack` is taken inside the replacement (the core's own
+ * frames come first).
+ */
+export function projectCaller(stack: string | undefined): StackFrame | undefined {
+  const caller = stack ? parseStack(stack).find((f) => f.file !== 'codevid.js') : undefined;
+  return caller && !caller.remote && !RUNTIME_FILE.test(caller.file) ? caller : undefined;
 }
 
 const MAX_DISTINCT_POSTED = 50;

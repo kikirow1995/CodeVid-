@@ -10,10 +10,14 @@ import { isNum } from './util';
 export interface ClockHost {
   readonly mode: Mode;
   readonly standalone: boolean;
+  /** The first frame has been shown. */
+  isStarted(): boolean;
   emit(ev: ClockEvent): void;
   isManual(): boolean;
   advanceTo(t: number): Promise<void>;
   requestReload(startAt: number, paused: boolean): void;
+  /** Standalone page: replay by reloading it. False when that would only loop. */
+  reloadPage(): boolean;
   /** Interactive play/pause side effects (DOM media, cv:time). */
   onPlayState(playing: boolean): void;
   /** After a seek settled (forward FF finished or best-effort jump). */
@@ -184,31 +188,27 @@ export class ClockImpl implements KernelClock {
       return;
     }
     // Backward: a fresh document replays deterministically to t (seek-by-reload).
-    if (this.host.isManual() || this.host.standalone) {
-      this.jumpTo(target);
-      this.host.emit('seek');
-      this.host.onSeekDone();
-      return;
-    }
-    this.host.requestReload(target, !this._playing);
+    if (this.host.isManual() || this.host.standalone || !this.host.isStarted()) this.jumpBack(target);
+    else this.host.requestReload(target, !this._playing);
   }
 
   restart(): void {
-    if (this.host.standalone) {
-      try {
-        location.reload();
-        return;
-      } catch {
-        /* fall through */
-      }
-    }
-    if (this.host.isManual() || this.host.standalone) {
-      this.jumpTo(0);
-      this.host.emit('seek');
-      this.host.onSeekDone();
+    if (!this.host.isStarted()) {
+      // A fresh document would only come back here and ask again, for ever.
+      this.host.warn('restart-early', 'CV.clock.restart() was called before the piece had started — it is already at the beginning');
+      if (this._time > 0) this.jumpBack(0);
       return;
     }
-    this.host.requestReload(0, false);
+    if (this.host.standalone && this.host.reloadPage()) return;
+    if (this.host.isManual() || this.host.standalone) this.jumpBack(0);
+    else this.host.requestReload(0, false);
+  }
+
+  /** Back to t in this document (as good as it gets without a reload). */
+  private jumpBack(t: number): void {
+    this.jumpTo(t);
+    this.host.emit('seek');
+    this.host.onSeekDone();
   }
 
   // ───────────── internal (driver) ─────────────

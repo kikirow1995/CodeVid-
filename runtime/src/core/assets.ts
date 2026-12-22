@@ -1,16 +1,19 @@
 /**
  * Project assets: a Blob + blob: URL per boot asset, tolerant name lookup (exact → case-insensitive
  * → basename → basename without extension), missing names recorded once, and synchronous decoded
- * image access for per-frame drawing (decode starts on first request and holds 'started').
+ * image access for per-frame drawing (decode starts on first request; the start of the piece, or
+ * the stepped frame that asked, waits for it).
  */
 import type { BootAsset } from '../bridge-protocol';
 import type { AssetRecord, AssetRegistry } from '../kernel';
 import { basename, stem } from './util';
 
 export interface AssetHost {
+  /** Delays the start of the piece, or (once it runs) the next stepped frame. */
   hold(p: Promise<unknown>, label: string): void;
-  isStarted(): boolean;
   warn(key: string, msg: string): void;
+  /** A decode finished: a paused preview shows it with one more frame. */
+  requestRender(): void;
 }
 
 type Kind = AssetRecord['kind'];
@@ -141,7 +144,7 @@ export class Assets implements AssetRegistry {
       p = loadImageUrl(rec.url, rec.name);
       this.elements.set(rec, p);
       p.catch(() => this.elements.delete(rec));
-      if (!this.host.isStarted()) this.host.hold(p, `image ${rec.name}`);
+      this.host.hold(p, `image ${rec.name}`);
     }
     return p;
   }
@@ -159,14 +162,17 @@ export class Assets implements AssetRegistry {
       return this.imageElement(rec);
     })();
     entry.promise.then(
-      (img) => (entry.ready = img),
+      (img) => {
+        entry.ready = img;
+        this.host.requestRender();
+      },
       () => {
         entry.failed = true;
         this.host.warn(`asset-decode:${rec.name}`, `CodeVid: could not decode image "${rec.name}" (${rec.mime})`);
       },
     );
     this.bitmaps.set(rec, entry);
-    if (!this.host.isStarted()) this.host.hold(entry.promise, `image ${rec.name}`);
+    this.host.hold(entry.promise, `image ${rec.name}`);
     return entry;
   }
 }

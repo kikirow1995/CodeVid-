@@ -46,6 +46,7 @@ export class ImageResolver {
     const p = new Promise<void>((resolve) => {
       img.onload = () => {
         this.urls.set(url, img);
+        this.gfx.k.requestRender();
         resolve();
       };
       img.onerror = () => {

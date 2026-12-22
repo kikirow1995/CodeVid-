@@ -9,8 +9,6 @@ import { hash3 } from './util/rng';
  */
 export class Gfx {
   readonly k: Kernel;
-  /** True once the piece has started (first frame rendered). */
-  started = false;
   /** Bumped whenever web fonts finish loading: text layouts keyed on it re-measure. */
   fontEpoch = 0;
   /** Scene ownership hook (set by CV.scenes while a scene callback runs). */
@@ -21,27 +19,11 @@ export class Gfx {
 
   private readonly warned = new Set<string>();
   private readonly targets: CanvasRenderingContext2D[] = [];
-  private readonly pending = new Set<Promise<unknown>>();
   private seedCounter = 0;
   private mctx: CanvasRenderingContext2D | null | undefined;
 
   constructor(k: Kernel) {
     this.k = k;
-    try {
-      k.started.then(
-        () => {
-          this.started = true;
-        },
-        () => undefined,
-      );
-    } catch {
-      /* kernel without a started promise (tests) */
-    }
-    try {
-      k.driver.addBarrier(() => this.barrier());
-    } catch {
-      /* no frame driver (tests) */
-    }
   }
 
   /** Log a warning once per distinct key. */
@@ -103,36 +85,15 @@ export class Gfx {
   }
 
   /**
-   * Track an async load that affects rendering. Before start it delays 'started' (k.hold);
-   * afterwards, frame-stepped modes wait for it before the next rendered frame (barrier).
+   * Track an async load that affects rendering: it delays 'started' while the piece loads, and the
+   * frame that asked for it (or the next one) in stepped modes afterwards.
    */
   track(p: Promise<unknown>, label: string): void {
-    if (!this.started) {
-      try {
-        this.k.hold(p, label);
-      } catch {
-        /* ignore */
-      }
+    try {
+      this.k.hold(p, label);
+    } catch {
+      /* ignore */
     }
-    this.pending.add(p);
-    const done = () => {
-      this.pending.delete(p);
-    };
-    p.then(done, done);
-  }
-
-  private barrier(): Promise<void> | void {
-    if (!this.pending.size) return;
-    const all = Promise.all(Array.from(this.pending)).then(
-      () => undefined,
-      () => undefined,
-    );
-    return Promise.race([
-      all,
-      new Promise<void>((resolve) => {
-        this.k.real.setTimeout(() => resolve(), 4500);
-      }),
-    ]);
   }
 
   /** Offscreen 2D context for text measurement (null where canvas is unavailable). */

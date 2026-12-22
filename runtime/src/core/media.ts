@@ -5,6 +5,7 @@
  *    time before each rendered frame (a driver barrier, capped at ~500 ms real time). video.play()
  *    is virtualized meanwhile, so project code can keep calling it.
  *  - Interactive: playing animations and media elements pause/resume with the clock.
+ *  - When the clock jumps back (a loop wrap), animations and videos replay with it.
  */
 import type { RealTime } from '../kernel';
 
@@ -22,8 +23,18 @@ interface AnimState {
   base: number;
 }
 
+/** Where in the piece a video was started, so it can be replayed when the clock jumps back. */
+interface VideoStart {
+  /** Clock time. */
+  at: number;
+  /** Media time it started from. */
+  media: number;
+}
+
 export interface MediaHost {
   readonly real: RealTime;
+  /** Clock time (jumps back on a loop wrap). */
+  time(): number;
   engineTime(): number;
   /** Virtual time active (manual stepping). */
   isVirtual(): boolean;
@@ -33,10 +44,13 @@ export interface MediaHost {
    */
   deterministic(): boolean;
   playing(): boolean;
-  warn(key: string, msg: string): void;
+  /** Call fn after this many seconds of playback. */
+  after(seconds: number, fn: () => void): void;
 }
 
 const SEEK_CAP_MS = 500;
+/** Media times closer than this are the same moment (no seek). */
+const SAME_S = 0.05;
 
 /**
  * An animation's real elapsed time in ms. Finished animations report a currentTime clamped at
@@ -58,6 +72,9 @@ export class MediaDriver {
   private pausedByClock = new Set<Animation>();
   private mediaPausedByClock = new Set<HTMLMediaElement>();
   private mutedByHost = new Set<HTMLMediaElement>();
+  private starts = new WeakMap<HTMLVideoElement, VideoStart>();
+  /** Real-time playback, after a jump back: videos whose start lies ahead again. */
+  private waiting = new Map<HTMLVideoElement, VideoStart>();
   private realPlay: (this: HTMLMediaElement) => Promise<void>;
   private realPause: (this: HTMLMediaElement) => void;
 
@@ -67,7 +84,10 @@ export class MediaDriver {
     this.realPause = proto.pause;
     const self = this;
     proto.play = function play(this: HTMLMediaElement): Promise<void> {
-      if (self.host.isVirtual() && this instanceof HTMLVideoElement) {
+      if (!(this instanceof HTMLVideoElement)) return self.realPlay.call(this);
+      self.waiting.delete(this);
+      if (this.paused && !self.videos.get(this)?.playing) self.starts.set(this, { at: self.host.time(), media: this.ended ? 0 : this.currentTime });
+      if (self.host.isVirtual()) {
         self.virtualPlay(this, this.currentTime);
         return Promise.resolve();
       }
@@ -75,6 +95,8 @@ export class MediaDriver {
     };
     proto.pause = function pause(this: HTMLMediaElement): void {
       if (this instanceof HTMLVideoElement) {
+        self.starts.delete(this);
+        self.waiting.delete(this);
         const st = self.videos.get(this);
         if (st && st.playing) {
           st.playing = false;
@@ -103,6 +125,7 @@ export class MediaDriver {
     st.e0 = this.host.engineTime();
     st.m0 = Number.isFinite(m0) ? m0 : 0;
     this.active.add(v);
+    if (!this.starts.has(v)) this.starts.set(v, { at: this.host.time(), media: st.m0 });
     try {
       v.dispatchEvent(new Event('play'));
       v.dispatchEvent(new Event('playing'));
@@ -195,7 +218,8 @@ export class MediaDriver {
       const st = this.videos.get(v);
       if (!st || !st.playing) continue;
       const dur = v.duration;
-      let target = st.m0 + (e - st.e0) * (v.playbackRate || 1);
+      // e0 lies ahead after a jump back to before the video's start: hold its first picture.
+      let target = st.m0 + Math.max(0, e - st.e0) * (v.playbackRate || 1);
       if (Number.isFinite(dur) && dur > 0) {
         if (v.loop) target %= dur;
         else if (target >= dur) {
@@ -290,11 +314,14 @@ export class MediaDriver {
 
   /**
    * The clock jumped back by `span` s (loop wrap): move every CSS/WAAPI animation back by the same
-   * amount, so the DOM replays with the clock. Animations started mid-piece land before their start
-   * and play again when the clock reaches that time.
+   * amount and replay videos from where they started, so the DOM replays with the clock.
+   * Animations and videos started mid-piece land before their start and play again when the clock
+   * reaches that time.
    */
   rewind(span: number): void {
-    if (!(span > 0) || typeof document.getAnimations !== 'function') return;
+    if (!(span > 0)) return;
+    this.rewindVideos();
+    if (typeof document.getAnimations !== 'function') return;
     const ms = span * 1000;
     const virtual = this.host.isVirtual();
     for (const a of document.getAnimations()) {
@@ -308,8 +335,54 @@ export class MediaDriver {
     }
   }
 
-  /** Re-base every animation to engine time (start of the piece: animations begin at t=0). */
+  private rewindVideos(): void {
+    const t = this.host.time();
+    for (const v of this.allVideos()) {
+      const start = this.starts.get(v) ?? (v.autoplay && !v.paused ? { at: 0, media: 0 } : undefined);
+      if (!start) continue; // never started, or stopped by the piece
+      this.starts.set(v, start);
+      this.waiting.delete(v);
+      const early = Math.max(0, start.at - t);
+      const past = Math.max(0, t - start.at) * (v.playbackRate || 1);
+      if (this.host.isVirtual()) {
+        this.videos.set(v, { playing: true, ended: false, e0: this.host.engineTime() + early, m0: start.media + past });
+        this.active.add(v);
+        continue;
+      }
+      const dur = v.duration;
+      const media = v.loop && dur > 0 && Number.isFinite(dur) ? (start.media + past) % dur : start.media + past;
+      try {
+        if (Math.abs(v.currentTime - media) > SAME_S) v.currentTime = media;
+      } catch {
+        /* not seekable yet */
+      }
+      if (early > 0) {
+        this.realPause.call(v);
+        this.waiting.set(v, start);
+        this.host.after(early, () => {
+          if (this.waiting.get(v) !== start) return;
+          this.waiting.delete(v);
+          this.resume(v);
+        });
+      } else if (v.paused) this.resume(v);
+    }
+  }
+
+  private resume(v: HTMLVideoElement): void {
+    if (this.host.playing()) this.realPlay.call(v).catch(() => {});
+    else this.mediaPausedByClock.add(v);
+  }
+
+  /** Start of the piece: animations and videos that ran while it was loading begin at t = 0. */
   alignToStart(): void {
+    if (!this.host.isVirtual()) {
+      for (const v of this.allVideos()) {
+        if (v.paused) continue;
+        const media = this.starts.get(v)?.media ?? 0;
+        this.starts.set(v, { at: this.host.time(), media });
+        if (Math.abs(v.currentTime - media) > SAME_S) v.currentTime = media;
+      }
+    }
     if (typeof document.getAnimations !== 'function') return;
     if (this.host.isVirtual()) {
       this.rebaseAnimations(true);

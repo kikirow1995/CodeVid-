@@ -213,6 +213,11 @@ export interface FrameDriver {
   advanceTo(t: number, fps?: number): Promise<void>;
   /** Awaited before every rendered manual frame (e.g. <video> seeks). */
   addBarrier(fn: (t: number) => Promise<void> | void): Off;
+  /**
+   * A load that changes what is drawn. Stepped frames wait for it (bounded), and a frame that
+   * started it is rendered again once it is in. Real-time playback is not held up.
+   */
+  trackLoad(p: Promise<unknown>, label: string): void;
   /** Called after every rendered frame. */
   onFrameEnd(fn: (t: number, frame: number) => void): Off;
   /** Measured real-time FPS (interactive). */
@@ -224,6 +229,8 @@ export interface RealTime {
   dateNow(): number;
   setTimeout(fn: () => void, ms?: number): number;
   clearTimeout(id: number): void;
+  setInterval(fn: () => void, ms?: number): number;
+  clearInterval(id: number): void;
   raf(fn: FrameRequestCallback): number;
   caf(id: number): void;
 }
@@ -271,7 +278,10 @@ export interface Kernel {
   post(msg: FrameMessage): void;
   onHost<T extends HostMessageType>(type: T, fn: (msg: Extract<HostMessage, { type: T }>) => void): Off;
 
-  /** Delay 'started' until p settles (bounded by the start timeout). */
+  /**
+   * Delay 'started' until p settles (bounded by the start timeout). Once start-up is over, stepped
+   * frames wait for it instead (driver.trackLoad).
+   */
   hold(p: Promise<unknown>, label: string): void;
   /** Resolves when the piece has started (first frame rendered). */
   readonly started: Promise<void>;

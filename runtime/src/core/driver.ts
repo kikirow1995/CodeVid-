@@ -6,11 +6,13 @@
 import type { Off } from '../api';
 import type { FrameDriver, KernelEvent, RealTime } from '../kernel';
 import type { ClockImpl } from './clock';
+import type { LoadTracker } from './loads';
 import type { MediaDriver } from './media';
 import type { PhaseLists } from './phases';
 import type { StageImpl } from './stage';
 import type { VirtualTime } from './time';
 import type { Timers } from './timers';
+import type { UserTimers } from './user-timers';
 import { clamp, isNum } from './util';
 
 export interface DriverHost {
@@ -19,7 +21,11 @@ export interface DriverHost {
   readonly phases: PhaseLists;
   readonly timers: Timers;
   readonly vtime: VirtualTime;
+  readonly userTimers: UserTimers;
+  readonly loads: LoadTracker;
   readonly media: MediaDriver;
+  /** The t = 0 frame has run (what the piece makes from here on is not part of its set-up). */
+  onFirstFrame(): void;
   stage(): StageImpl | null;
   reportError(err: unknown, kind?: 'error' | 'runtime'): void;
   emit(ev: KernelEvent): void;
@@ -28,6 +34,12 @@ export interface DriverHost {
 
 const MAX_REAL_DT = 0.1;
 const BARRIER_CAP_MS = 2000;
+/** Longest wait for one load (image decode, font, model) before frames go on without it. */
+const LOAD_CAP_MS = 4500;
+/** …and before the first frame of a live preview, which would rather appear. */
+const LIVE_LOAD_CAP_MS = 1500;
+/** Times one frame is rendered again because drawing it started new loads. */
+const MAX_REDRAWS = 3;
 const FF_YIELD_MS = 40;
 
 export class Driver implements FrameDriver {
@@ -38,6 +50,9 @@ export class Driver implements FrameDriver {
   private lastTs = -1;
   private _fps = 0;
   private needsRender = false;
+  private needsUserFrames = false;
+  /** The piece has begun: from here on engine time is what its code sees. */
+  private begun = false;
   private barriers: ((t: number) => Promise<void> | void)[] = [];
   private frameEnds: ((t: number, frame: number) => void)[] = [];
   private queue: Promise<void> = Promise.resolve();
@@ -56,6 +71,11 @@ export class Driver implements FrameDriver {
     return this._manual || this.ffDepth > 0;
   }
 
+  /** Frames are being stepped and the piece has begun (window timers follow the engine clock). */
+  get stepping(): boolean {
+    return this.begun && this.manual;
+  }
+
   get fps(): number {
     return this._fps;
   }
@@ -69,6 +89,7 @@ export class Driver implements FrameDriver {
     const next = !!on;
     if (next !== this._manual) {
       this._manual = next;
+      if (next && this.begun) this.host.userTimers.toEngine();
       // DOM media follows: virtual playback while stepping, real playback in the real-time loop.
       if (this.ffDepth === 0) {
         if (next) this.host.media.beginVirtual(false);
@@ -86,8 +107,14 @@ export class Driver implements FrameDriver {
     this.looping = false;
   }
 
-  requestRender(): void {
+  /** `userFrames`: also run the queued requestAnimationFrame callbacks (the clock stands still). */
+  requestRender(userFrames = false): void {
     this.needsRender = true;
+    if (userFrames) this.needsUserFrames = true;
+  }
+
+  trackLoad(p: Promise<unknown>, label: string): void {
+    this.host.loads.add(p, label);
   }
 
   addBarrier(fn: (t: number) => Promise<void> | void): Off {
@@ -128,14 +155,18 @@ export class Driver implements FrameDriver {
    */
   async renderFirst(startAt = 0): Promise<void> {
     await this.enqueue(async () => {
+      this.begun = true;
+      if (this._manual) this.host.userTimers.toEngine();
       this.simulate(0, true);
       if (isNum(startAt) && startAt > 0) {
         this.runUserFrames();
+        this.host.onFirstFrame();
         await this.fastForward(startAt, 30);
         return;
       }
       await this.runBarriers();
-      this.render(0, true);
+      await this.renderLoaded(0, true);
+      this.host.onFirstFrame();
       this.frameEnd();
     });
   }
@@ -165,14 +196,15 @@ export class Driver implements FrameDriver {
     try {
       const dt = clamp(raw, 0, MAX_REAL_DT) * clock.rate;
       if (clock.playing && dt > 0) {
-        this.needsRender = false;
+        this.needsRender = this.needsUserFrames = false;
         this.simulate(dt, true);
         this.render(dt, true);
         this.frameEnd();
       } else if (this.needsRender) {
-        this.needsRender = false;
+        const userFrames = this.needsUserFrames || this.stageNeedsUserFrames;
+        this.needsRender = this.needsUserFrames = false;
         this.simulate(0, false);
-        this.render(0, false);
+        this.render(0, userFrames);
         this.frameEnd();
       }
     } catch (err) {
@@ -180,17 +212,20 @@ export class Driver implements FrameDriver {
     }
   };
 
-  /** Pipeline steps 1–4. */
-  private simulate(dt: number, update: boolean): void {
-    const { clock, timers, phases } = this.host;
+  /** Pipeline steps 1–4. Returns true when a timer fired (its promises may have work waiting). */
+  private simulate(dt: number, update: boolean): boolean {
+    const { clock, timers, userTimers, phases } = this.host;
+    let fired = false;
     if (dt > 0) clock.advance(dt);
     else clock.hold();
     if (update) {
-      timers.run(); // also on the first frame: CV.after(0, fn) fires at t = 0
+      const cv = timers.run(); // also on the first frame: CV.after(0, fn) fires at t = 0
+      fired = userTimers.run() + cv > 0;
       const stage = this.host.stage();
       if (stage) phases.update.run(stage.ctx, clock.time, clock.dt, stage.resetCtx, this.onError);
       else phases.update.run(null as unknown as CanvasRenderingContext2D, clock.time, clock.dt, null, this.onError);
     }
+    return fired;
   }
 
   /** Pipeline steps 5–8. */
@@ -208,6 +243,28 @@ export class Driver implements FrameDriver {
       stage.present(t, dt);
       phases.overlay.run(stage.displayCtx, t, dt, stage.resetCtx, this.onError);
     }
+  }
+
+  /**
+   * Stepped rendering: a picture first drawn by name starts decoding during the draw, so wait for
+   * it and draw the same moment again (no time passes).
+   */
+  private async renderLoaded(dt: number, userFrames: boolean): Promise<void> {
+    const { loads } = this.host;
+    this.render(dt, userFrames);
+    for (let i = 0; i < MAX_REDRAWS && loads.size; i++) {
+      await loads.settle(this.loadCap);
+      this.render(0, userFrames && this.stageNeedsUserFrames);
+    }
+  }
+
+  private get loadCap(): number {
+    return this._manual ? LOAD_CAP_MS : LIVE_LOAD_CAP_MS;
+  }
+
+  /** A new render clears the stage, and hand-written loops may be what draws on it. */
+  private get stageNeedsUserFrames(): boolean {
+    return !!this.host.stage() && this.host.vtime.pending() > 0;
   }
 
   private runUserFrames(): void {
@@ -233,6 +290,7 @@ export class Driver implements FrameDriver {
   }
 
   private async runBarriers(): Promise<void> {
+    if (this.host.loads.size) await this.host.loads.settle(this.loadCap);
     const t = this.host.clock.time;
     const pending: Promise<void>[] = [];
     const media = this.host.media.sync();
@@ -256,10 +314,11 @@ export class Driver implements FrameDriver {
   }
 
   private async stepNow(dt: number, render: boolean): Promise<void> {
-    this.simulate(dt, true);
+    const fired = this.simulate(dt, true);
     if (render) {
+      if (fired) await this.host.yieldNow();
       await this.runBarriers();
-      this.render(dt, dt > 0);
+      await this.renderLoaded(dt, dt > 0);
       this.frameEnd();
     } else if (dt > 0) {
       // Hand-written rAF loops are often the simulation itself: keep them in step.
@@ -268,7 +327,7 @@ export class Driver implements FrameDriver {
   }
 
   private async fastForward(target: number, fps: number): Promise<void> {
-    const { clock, media, real } = this.host;
+    const { clock, media, real, loads } = this.host;
     let to = isNum(target) ? Math.max(0, target) : clock.time;
     const d = clock.duration;
     if (d !== undefined) to = Math.min(to, clock.loop ? Math.max(0, d - 1e-6) : d);
@@ -283,6 +342,7 @@ export class Driver implements FrameDriver {
     if (this.loopHandle) this.host.real.caf(this.loopHandle);
     this.loopHandle = 0;
     this.looping = false;
+    this.host.userTimers.toEngine();
     clock.setFastForwarding(true);
     this.host.emit('ffstart');
     if (ownsMedia) media.beginVirtual(false);
@@ -292,10 +352,12 @@ export class Driver implements FrameDriver {
         let guard = 0;
         while (to - clock.time > step + 1e-9 && guard++ < 1e7) {
           const before = clock.time;
-          this.simulate(step, true);
+          const fired = this.simulate(step, true);
           this.runUserFrames();
           if (!(clock.time > before)) break; // clamped at the end or wrapped: nothing more to reach
-          if (real.now() - lastYield > FF_YIELD_MS) {
+          // Code that awaits a timer or a load continues on the step it would have continued on.
+          if (loads.size) await loads.settle(this.loadCap);
+          if (fired || real.now() - lastYield > FF_YIELD_MS) {
             await this.host.yieldNow();
             lastYield = real.now();
           }

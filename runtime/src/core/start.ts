@@ -29,11 +29,17 @@ export class StartSequence {
   private running = false;
   /** The start callbacks queue has been drained (later CV.start calls run immediately). */
   private drained = false;
+  private done = false;
 
   constructor(private k: CoreKernel) {}
 
+  /** The wait is over: nothing can delay the first frame any more. */
+  get finished(): boolean {
+    return this.done;
+  }
+
   hold(p: Promise<unknown>, label: string): void {
-    if (this.k.isStarted || !p || typeof (p as Promise<unknown>).then !== 'function') return;
+    if (this.done || !p || typeof (p as Promise<unknown>).then !== 'function') return;
     const h: Hold = { label: String(label || 'hold'), done: false, promise: p };
     const settle = () => {
       h.done = true;
@@ -92,9 +98,10 @@ export class StartSequence {
       await Promise.race([Promise.all(pending.map((h) => h.promise.then(noop, noop))), sleep(k, left)]);
     }
     this.drained = true;
+    this.holds = [];
+    this.done = true;
     // Anything still queued (registered during the wait) runs now, without holding.
     while (this.queue.length) void this.runOne(this.queue.shift()!);
-    this.holds = [];
   }
 
   private async runOne(entry: StartFn): Promise<void> {

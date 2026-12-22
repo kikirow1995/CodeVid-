@@ -1,7 +1,7 @@
 /**
  * CV.after / CV.every — clock-based timers (pause, fast-forward and loop aware).
  *
- * Timers registered while the piece loads (before 'started') are PINNED to the piece's timeline:
+ * Timers registered while the piece loads (up to and including its first frame) are PINNED to the piece's timeline:
  * they fire at fixed clock times and are re-armed when a looping clock wraps, so every loop replays
  * the same events. Timers registered later (from handlers, input, other timers) are RELATIVE: they
  * fire after that much playback time, unaffected by loop wraps.
@@ -85,9 +85,10 @@ export class Timers {
     }
   }
 
-  /** Fire everything due at the current clock (pipeline step 2), in due order. */
-  run(): void {
-    if (!this.list.length) return;
+  /** Fire everything due at the current clock (pipeline step 2), in due order. Returns how many calls were made. */
+  run(): number {
+    if (!this.list.length) return 0;
+    let calls = 0;
     const { time, engineTime } = this.now();
     const due = this.due;
     due.length = 0;
@@ -101,6 +102,7 @@ export class Timers {
         const limit = t.pinned ? time : engineTime;
         let n = 0;
         while (!t.dead && !t.spent && t.due <= limit + EPS && n++ < MAX_CATCH_UP) {
+          calls++;
           try {
             t.fn();
           } catch (err) {
@@ -121,5 +123,6 @@ export class Timers {
       this.list = this.list.filter((t) => !t.dead);
       this.deadCount = 0;
     }
+    return calls;
   }
 }

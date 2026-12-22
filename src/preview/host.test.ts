@@ -312,6 +312,33 @@ describe('failures', () => {
     expect(host.state.errors.at(-1)?.message).toBe(MESSAGES.pieceReloadLoop);
   });
 
+  it('stops a piece that restarts itself as soon as it starts, but not one restarted by its player', async () => {
+    const t = setup();
+    const { env, host } = t;
+    await start(env);
+    // A game played for a while and restarted, again and again: fine.
+    for (let i = 0; i < 6; i++) {
+      t.manual.advance(4000);
+      frameSays(env, frame(), { type: 'cv:request-reload', startAt: 0, paused: false });
+      await start(env);
+    }
+    expect(host.state.status).toBe('running');
+    for (let i = 0; i < 4; i++) {
+      t.manual.advance(50);
+      frameSays(env, frame(), { type: 'cv:request-reload', startAt: 0, paused: false });
+      await start(env);
+    }
+    expect(host.state.status).toBe('running');
+    t.manual.advance(50);
+    frameSays(env, frame(), { type: 'cv:request-reload', startAt: 0, paused: false });
+    expect(host.state.status).toBe('error');
+    expect(host.state.errors.at(-1)).toMatchObject({ message: MESSAGES.pieceRestartLoop, kind: 'runtime' });
+
+    host.restart();
+    await start(env);
+    expect(host.state.status).toBe('running');
+  });
+
   it('removes the frame of a piece that opened another page, and starts clean on restart', async () => {
     const t = setup();
     const { env, host } = t;

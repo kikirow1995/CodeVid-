@@ -89,6 +89,7 @@ const options = (e) => ({
     __CV_DEV__: JSON.stringify(dev),
   },
   banner: { js: `/* CodeVid runtime ${pkg.version} — ${e.out} */` },
+  inject: e.key === 'core' ? [] : ['runtime/real-timers.js'],
   plugins: [stubModules, inlineSafe],
 });
 

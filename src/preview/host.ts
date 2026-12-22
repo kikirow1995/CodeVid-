@@ -27,6 +27,8 @@ interface Layer {
   /** The boot posted with host:load (null until then). */
   boot: CVBoot | null;
   started: boolean;
+  /** When it started (env.now()). */
+  startedAt: number;
   record: boolean;
   /** acorn found syntax errors in this load's document: the browser's vaguer reports are dropped. */
   syntaxErrors: boolean;
@@ -64,6 +66,9 @@ interface Recording {
 const COMMAND_GRACE_MS = 400;
 const REBOOT_WINDOW_MS = 10000;
 const MAX_REBOOTS = 3;
+/** A piece that restarts itself within a second of starting, this many times in a row, never plays. */
+const QUICK_RESTART_MS = 1000;
+const MAX_QUICK_RESTARTS = 4;
 
 const ASPECTS: Record<AspectRatio, [number, number]> = { '16:9': [16, 9], '9:16': [9, 16], '1:1': [1, 1], '4:5': [4, 5], '21:9': [21, 9] };
 
@@ -126,6 +131,7 @@ export class PreviewHost implements PreviewController {
   private emitTimer: unknown = null;
   private lastEmit = -Infinity;
   private reboots: number[] = [];
+  private quickRestarts = 0;
   private readonly root: HTMLDivElement;
   private readonly box: HTMLDivElement;
   private ratio: number;
@@ -402,7 +408,7 @@ export class PreviewHost implements PreviewController {
     const iframe = createFrameElement(this.ctx.doc, this.frameTitle());
     setStyles(iframe, { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%', border: '0', display: 'block', background: '#000' });
     if (this.front) setStyles(iframe, { opacity: '0', 'pointer-events': 'none' });
-    const layer: Layer = { seq, iframe, loader: null as unknown as FrameLoader, boot: null, started: false, record: !!req.record, syntaxErrors: false };
+    const layer: Layer = { seq, iframe, loader: null as unknown as FrameLoader, boot: null, started: false, startedAt: 0, record: !!req.record, syntaxErrors: false };
     layer.loader = new FrameLoader(iframe, this.ctx.env, this.ctx.timings, {
       message: (m) => this.onFrameMessage(layer, m),
       failure: (f) => this.onFrameFailure(layer, f),
@@ -468,6 +474,7 @@ export class PreviewHost implements PreviewController {
         break;
       case 'cv:started':
         layer.started = true;
+        layer.startedAt = this.ctx.env.now();
         this.clearStartedTimer();
         this.promote(layer);
         if (!layer.record) this.applyPrefs(layer);
@@ -481,10 +488,16 @@ export class PreviewHost implements PreviewController {
         this.settleCapture(m);
         return;
       case 'cv:request-reload':
-        if (!this.rec) {
-          this.prefs.playing = m.paused !== true;
-          this.load({ startAt: Math.max(0, num(m.startAt)), paused: m.paused === true, rebuild: false });
+        if (this.rec) return;
+        this.quickRestarts = this.ctx.env.now() - layer.startedAt < QUICK_RESTART_MS ? this.quickRestarts + 1 : 0;
+        if (this.quickRestarts > MAX_QUICK_RESTARTS) {
+          this.quickRestarts = 0;
+          layer.loader.dispose();
+          this.fail(layer, MESSAGES.pieceRestartLoop, 'runtime');
+          return;
         }
+        this.prefs.playing = m.paused !== true;
+        this.load({ startAt: Math.max(0, num(m.startAt)), paused: m.paused === true, rebuild: false });
         return;
       default:
         break;

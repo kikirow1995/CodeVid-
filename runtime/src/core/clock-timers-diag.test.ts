@@ -2,29 +2,33 @@ import { describe, expect, it } from 'vitest';
 import type { ClockEvent } from '../api';
 import { Assets } from './assets';
 import { ClockImpl, type ClockHost } from './clock';
-import { normalizeSource, parseStack, userFrame } from './diagnostics';
+import { normalizeSource, parseStack, projectCaller, userFrame } from './diagnostics';
 import { PhaseList } from './phases';
 import { stringifyArgs } from './stringify';
 import { Timers } from './timers';
 
-function makeClock(mode: 'interactive' | 'headless' = 'interactive') {
+function makeClock(mode: 'interactive' | 'headless' = 'interactive', over: Partial<ClockHost> = {}) {
   const events: ClockEvent[] = [];
+  const reloads: number[] = [];
   let rewinds = 0;
   const host: ClockHost = {
     mode,
     standalone: false,
+    isStarted: () => true,
+    reloadPage: () => true,
     emit: (e) => events.push(e),
     isManual: () => mode !== 'interactive',
     advanceTo: () => Promise.resolve(),
-    requestReload: () => events.push('seek'),
+    requestReload: (t) => reloads.push(t),
     onPlayState: () => {},
     onSeekDone: () => {},
     onRewind: () => rewinds++,
     onEnded: () => {},
     onDurationChange: () => {},
     warn: () => {},
+    ...over,
   };
-  return { clock: new ClockImpl(host), events, rewinds: () => rewinds };
+  return { clock: new ClockImpl(host), events, reloads, rewinds: () => rewinds };
 }
 
 describe('clock', () => {
@@ -80,6 +84,31 @@ describe('clock', () => {
     expect(clock.duration).toBeUndefined();
     clock.setDuration(Infinity);
     expect(clock.duration).toBeUndefined();
+  });
+});
+
+describe('restart', () => {
+  it('asks for a fresh document once the piece runs, and never before (that would loop)', () => {
+    let started = false;
+    const { clock, reloads, events } = makeClock('interactive', { isStarted: () => started });
+    clock.restart();
+    expect(reloads).toEqual([]);
+    started = true;
+    clock.advance(2);
+    clock.seek(1);
+    clock.restart();
+    expect(reloads).toEqual([1, 0]);
+    expect(events).not.toContain('seek');
+  });
+
+  it('starts over in place when a standalone page cannot reload', () => {
+    const tries: string[] = [];
+    const { clock, rewinds } = makeClock('interactive', { standalone: true, reloadPage: () => (tries.push('reload'), false) });
+    clock.advance(0.5);
+    clock.restart();
+    expect(tries).toEqual(['reload']);
+    expect(clock.time).toBe(0);
+    expect(rewinds()).toBe(1);
   });
 });
 
@@ -152,10 +181,18 @@ describe('diagnostics', () => {
     const v8 = 'TypeError: x is undefined\n    at draw (codevid.js:120:5)\n    at main.js:12:9\n    at Array.forEach (<anonymous>)';
     expect(userFrame(v8)).toEqual({ file: 'main.js', line: 12, column: 9 });
     const safari = 'draw@codevid.js:10:3\nupdate@https://x.test/assets/game.js?v=2:44:17\n@[native code]';
-    expect(userFrame(safari)).toEqual({ file: 'game.js', line: 44, column: 17 });
+    expect(userFrame(safari)).toEqual({ file: 'game.js', line: 44, column: 17, remote: true });
     expect(parseStack('nothing useful here')).toEqual([]);
     expect(normalizeSource('blob:https://a/b')).toBe('inline');
     expect(normalizeSource('lib/neon.js')).toBe('lib/neon.js');
+  });
+
+  it('names the project code that called a replaced function, not libraries', () => {
+    const own = 'Error\n    at Math.random (codevid.js:9:1)\n    at star (codevid.js:3:3)\n    at Function.from (<anonymous>)\n    at main.js:4:52';
+    expect(projectCaller(own)).toMatchObject({ file: 'main.js', line: 4 });
+    expect(projectCaller('Error\n    at Math.random (codevid.js:9:1)\n    at uuid (codevid-3d.js:7:7)\n    at main.js:4:52')).toBeUndefined();
+    expect(projectCaller('random@codevid.js:9:1\nn@https://cdn.jsdelivr.net/npm/lib.min.js:1:88\n@main.js:4:52')).toBeUndefined();
+    expect(projectCaller(undefined)).toBeUndefined();
   });
 
   it('stringifies anything without throwing', () => {
@@ -175,7 +212,7 @@ describe('assets', () => {
         { name: 'images/Hero.PNG', mime: 'image/png', kind: 'image', size: 3, buffer: buf },
         { name: 'voice line.mp3', mime: 'audio/mpeg', kind: 'audio', size: 3, buffer: buf },
       ],
-      { hold: () => {}, isStarted: () => true, warn: () => {} },
+      { hold: () => {}, requestRender: () => {}, warn: () => {} },
     );
     expect(reg.get('images/Hero.PNG')?.kind).toBe('image');
     expect(reg.get('images/hero.png')?.name).toBe('images/Hero.PNG');

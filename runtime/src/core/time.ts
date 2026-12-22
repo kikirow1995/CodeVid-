@@ -2,7 +2,8 @@
  * Time virtualization: replaces requestAnimationFrame / cancelAnimationFrame / performance.now /
  * Date.now / argless new Date() so hand-written loops follow the ENGINE clock — they pause,
  * fast-forward and export frame-exactly. Installed before any project script runs.
- * The real functions stay available to runtime plumbing through RealTime.
+ * The real functions stay available to runtime plumbing through RealTime. Window timers are
+ * replaced separately (user-timers.ts).
  */
 import type { RealTime } from '../kernel';
 
@@ -32,12 +33,16 @@ export function installVirtualTime(engineMs: () => number, epoch: number): Virtu
   const realCaf = w.cancelAnimationFrame.bind(w);
   const realSetTimeout = w.setTimeout.bind(w);
   const realClearTimeout = w.clearTimeout.bind(w);
+  const realSetInterval = w.setInterval.bind(w);
+  const realClearInterval = w.clearInterval.bind(w);
 
   const real: RealTime = {
     now: realNow,
     dateNow: realDateNow,
     setTimeout: (fn, ms) => realSetTimeout(fn, ms) as unknown as number,
     clearTimeout: (id) => realClearTimeout(id),
+    setInterval: (fn, ms) => realSetInterval(fn, ms) as unknown as number,
+    clearInterval: (id) => realClearInterval(id),
     raf: realRaf,
     caf: realCaf,
   };

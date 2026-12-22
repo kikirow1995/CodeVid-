@@ -152,7 +152,8 @@ export class Bridge {
 
   /**
    * Capture right after the next rendered frame (WebGL canvases are only readable in that task);
-   * if no frame renders soon (paused, finished headless run), grab what is there now.
+   * if no frame renders soon (finished headless run), grab what is there now. A canvas the piece
+   * draws itself is only filled by its own requestAnimationFrame loop, so that runs once as well.
    */
   private capture(id: string, opts: { height?: number; format?: string; quality?: number }): void {
     const k = this.k;
@@ -170,6 +171,6 @@ export class Bridge {
     };
     off = k.driver.onFrameEnd(take);
     const timer = k.real.setTimeout(take, CAPTURE_FALLBACK_MS);
-    k.requestRender();
+    k.driver.requestRender(true);
   }
 }
