@@ -29,27 +29,42 @@ export interface ComposerDraft {
 }
 
 const drafts = new Map<ID, Signal<ComposerDraft>>();
+let onNewDraft: ((projectId: ID, draft: Signal<ComposerDraft>) => void) | null = null;
 
 export function composerDraft(projectId: ID): Signal<ComposerDraft> {
   let s = drafts.get(projectId);
   if (!s) {
     s = signal<ComposerDraft>({ text: '', attachments: [], overrides: null });
     drafts.set(projectId, s);
+    onNewDraft?.(projectId, s);
   }
   return s;
 }
 
+/** Every composer draft, now and as new ones appear (for ui/keep-drafts.ts). */
+export function followComposerDrafts(fn: (projectId: ID, draft: Signal<ComposerDraft>) => void): void {
+  onNewDraft = fn;
+  drafts.forEach((s, id) => fn(id, s));
+}
+
 // ───────────── code editor ─────────────
 
-/** Unsaved edits: projectId → path → text. */
-export const codeDrafts = signal<Record<ID, Record<string, string>>>({});
+export interface CodeDraft {
+  text: string;
+  /** updatedAt of the file revision the edit started from (0 = the file didn't exist). */
+  base: number;
+}
 
-export function setCodeDraft(projectId: ID, path: string, text: string | undefined): void {
-  const cur = codeDrafts.value[projectId] ?? {};
+/** Unsaved edits: projectId → path → edit. */
+export const codeDrafts = signal<Record<ID, Record<string, CodeDraft>>>({});
+
+/** `base` counts for the first edit of a file only: later ones belong to the same revision. */
+export function setCodeDraft(projectId: ID, path: string, text: string | undefined, base = 0): void {
+  const cur = codeDrafts.peek()[projectId] ?? {};
   const next = { ...cur };
   if (text === undefined) delete next[path];
-  else next[path] = text;
-  codeDrafts.value = { ...codeDrafts.value, [projectId]: next };
+  else next[path] = { text, base: cur[path]?.base ?? base };
+  codeDrafts.value = { ...codeDrafts.peek(), [projectId]: next };
 }
 
 /** File open in the Code tab, per project. */

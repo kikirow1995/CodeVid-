@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import preact from '@preact/preset-vite';
+import { licensesPlugin } from './scripts/vite-licenses-plugin.ts';
 import { serviceWorkerPlugin } from './scripts/vite-sw-plugin.ts';
 import pkg from './package.json' with { type: 'json' };
 
@@ -12,7 +13,7 @@ export default defineConfig(({ mode }) => {
   const buildId = new Date().toISOString();
   return {
     base: './',
-    plugins: [preact(), serviceWorkerPlugin({ enabled: !artifact, buildId })],
+    plugins: [preact(), licensesPlugin(), serviceWorkerPlugin({ enabled: !artifact, buildId })],
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
       __BUILD_ID__: JSON.stringify(buildId),

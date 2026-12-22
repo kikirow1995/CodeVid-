@@ -151,15 +151,9 @@ function ReadOnlyBanner() {
 
 // ───────────── editor ─────────────
 
-interface DraftMeta {
-  /** updatedAt of the file revision the draft started from. */
-  base: number;
-}
-const draftBases = new Map<string, DraftMeta>();
-
 function FileEditor({ project, path, file, writing }: { project: Project; path: string; file: ProjectFile | undefined; writing: boolean }) {
-  const key = `${project.id}\u0000${path}`;
-  const draft = codeDrafts.value[project.id]?.[path];
+  const edited = codeDrafts.value[project.id]?.[path];
+  const draft = edited?.text;
   const saved = file?.content ?? '';
   const text = draft ?? saved;
   const dirty = draft !== undefined && draft !== saved;
@@ -168,8 +162,7 @@ function FileEditor({ project, path, file, writing }: { project: Project; path: 
   const [reveal, setReveal] = useState<{ line: number; seq: number } | undefined>(undefined);
   const runtimeErrors = useComputed(() => errorsForFile(previewState.value?.errors ?? [], path)).value;
   const lang = languageOf(path);
-  const base = draftBases.get(key)?.base;
-  const conflict = dirty && !!file && base !== undefined && file.updatedAt !== base;
+  const conflict = dirty && !!file && file.updatedAt !== edited!.base;
 
   // Live syntax check for scripts (acorn; debounced).
   useEffect(() => {
@@ -188,13 +181,10 @@ function FileEditor({ project, path, file, writing }: { project: Project; path: 
   }, [text, lang]);
 
   const edit = (v: string) => {
-    if (!draftBases.has(key)) draftBases.set(key, { base: file?.updatedAt ?? 0 });
-    setCodeDraft(project.id, path, v === saved ? undefined : v);
-    if (v === saved) draftBases.delete(key);
+    setCodeDraft(project.id, path, v === saved ? undefined : v, file?.updatedAt ?? 0);
   };
   const revert = () => {
     setCodeDraft(project.id, path, undefined);
-    draftBases.delete(key);
   };
   const save = async () => {
     if (!dirty || saving) return;
@@ -202,7 +192,6 @@ function FileEditor({ project, path, file, writing }: { project: Project; path: 
     try {
       await actions.writeFile(project.id, path, text);
       setCodeDraft(project.id, path, undefined);
-      draftBases.delete(key);
       actions.haptic('success');
       actions.toast(`Saved ${path}`, 'success', { timeoutMs: 1800 });
     } catch (e) {

@@ -1,10 +1,10 @@
 /** About: version and build, updates, install, the intro again, and what happens to your data. */
-import { useState } from 'preact/hooks';
-import { Download, Info, Lock, RefreshCw, RotateCcw, Sparkles, TriangleAlert } from 'lucide-preact';
+import { useEffect, useState } from 'preact/hooks';
+import { BookOpenText, Download, Info, Lock, RefreshCw, RotateCcw, Sparkles, TriangleAlert } from 'lucide-preact';
 import { serviceIssues, type ServiceIssue } from '../../../app/container';
 import { checkForAppUpdate, serviceWorkerEnabled } from '../../../app/pwa';
 import { isStandalone, online, updateReady } from '../../../app/state';
-import { Badge, Button } from '../../kit';
+import { Badge, Button, openSheet, Spinner } from '../../kit';
 import { BrandMark, Wordmark } from '../../shell/Brand';
 import { currentInstallMode, startInstall } from '../../shell/InstallHint';
 import { navigate } from '../../shell/navigation';
@@ -34,6 +34,11 @@ export function AboutSection() {
         <Row label="Welcome tour" hint="See the intro and connection setup again.">
           <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => navigate({ name: 'onboarding' })}>
             Replay
+          </Button>
+        </Row>
+        <Row label="Open-source licences" hint="The free software CodeVid is built with.">
+          <Button size="sm" variant="ghost" icon={BookOpenText} onClick={() => void openSheet(() => <Licences />, { title: 'Open-source licences' })}>
+            View
           </Button>
         </Row>
       </Panel>
@@ -127,6 +132,18 @@ function InstallRow() {
       )}
     </>
   );
+}
+
+/** licenses.txt is written by the build (scripts/vite-licenses-plugin.ts); the dev server has none. */
+function Licences() {
+  const [text, setText] = useState<string | null>();
+  useEffect(() => {
+    fetch('./licenses.txt')
+      .then((r) => (r.ok && r.headers.get('content-type')?.startsWith('text/plain') ? r.text() : null))
+      .then(setText, () => setText(null));
+  }, []);
+  if (text === undefined) return <Spinner size={24} label="Loading" />;
+  return text === null ? <p class="st-licences__none">The list couldn't be loaded. Check your connection and try again.</p> : <pre class="st-licences">{text}</pre>;
 }
 
 const SERVICE_LABEL: Record<ServiceIssue['service'], string> = {

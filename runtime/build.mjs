@@ -80,7 +80,7 @@ const options = (e) => ({
   // via Function.toString(), where __name does not exist — so never for the export bundle.
   keepNames: dev && e.key !== 'export',
   sourcemap: false,
-  legalComments: 'none',
+  legalComments: 'eof', // Bundled packages' licence notices: exported pages carry these files.
   charset: 'utf8',
   write: false,
   logLevel: 'warning',
