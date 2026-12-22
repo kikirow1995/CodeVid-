@@ -1,7 +1,7 @@
 /** Offline notice (and a short "back online" confirmation). Transient on full-screen routes so it never blocks work. */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Wifi, WifiOff } from 'lucide-preact';
-import { online } from '../../app/state';
+import { online, storageInfo } from '../../app/state';
 import { cx } from '../kit';
 
 const BACK_ONLINE_MS = 2500;
@@ -40,7 +40,7 @@ export function OfflineBanner({ transient }: { transient: boolean }) {
         ) : (
           <>
             <strong>You're offline</strong>
-            <span>Projects are safe on this device. Building needs a connection.</span>
+            <span>{storageInfo.value.persistent ? 'Projects are safe on this device.' : 'Keep CodeVid open so nothing is lost.'} Building needs a connection.</span>
           </>
         )}
       </span>

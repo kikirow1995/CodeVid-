@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { AccountStatus } from '../../app/account/sync';
+import { storageInfo } from '../../app/state';
 import type { RunState } from '../../types';
+import { accountNotice } from './account';
 import { badgeText } from './pending-shortcuts';
 import { detectPlatform, installHintMode } from './platform';
 import { busyProjectIds, runPhaseLabel, runPillLabel, runsOutsideStudio, workingAgentCount } from './runs';
@@ -48,6 +51,30 @@ describe('installHintMode', () => {
     expect(installHintMode(detectPlatform({ userAgent: UA.iphone }), { ...env, standalone: true })).toBeNull();
     expect(installHintMode(detectPlatform({ userAgent: UA.android }), { ...env, hasPrompt: true, inClaudeApp: true })).toBeNull();
     expect(installHintMode(detectPlatform({ userAgent: UA.firefox }), env)).toBeNull();
+  });
+});
+
+describe('accountNotice', () => {
+  const says = (state: AccountStatus['state'], incoming = 0) => accountNotice({ state, incoming, mediaBytes: 0 })?.text ?? null;
+
+  it('is quiet while all is well, and counts what is on its way', () => {
+    expect(accountNotice(null)).toBeNull();
+    expect(says('saved')).toBeNull();
+    expect(says('saving')).toBeNull();
+    expect(says('saving', 2)).toMatch(/Getting 2 projects/);
+    expect(says('waiting', 2)).toMatch(/isn't answering/);
+  });
+
+  it('promises to keep work here only in a browser that keeps it', () => {
+    storageInfo.value = { persistent: true };
+    expect(says('waiting')).toMatch(/kept here/);
+    expect(says('full')).toMatch(/stay on this device/);
+    expect(says('off')).toMatch(/only in this browser/);
+    storageInfo.value = { persistent: false };
+    expect(says('waiting')).toMatch(/Keep CodeVid open/);
+    expect(says('full')).toMatch(/last only until you close CodeVid/);
+    expect(says('readonly')).toMatch(/only in this tab/);
+    storageInfo.value = { persistent: true };
   });
 });
 

@@ -3,6 +3,13 @@ import type { Storage } from '../services';
 /** The Storage contract plus the maintenance operations the app shell needs. */
 export interface AppStorage extends Storage {
   readonly kind: 'indexeddb' | 'memory';
+  /** Name of the IndexedDB database. */
+  readonly dbName?: string;
+  /**
+   * Change one kv value in a single transaction, so that nothing another window writes is lost.
+   * Returning the value itself writes nothing; undefined deletes it.
+   */
+  kvUpdate<T>(key: string, change: (value: T | undefined) => T | undefined): Promise<void>;
   /** Delete every record (settings, projects, blobs, shortcuts, runs, kv). */
   clearAll(): Promise<void>;
   /**

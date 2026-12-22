@@ -228,7 +228,7 @@ export function Player({ project, running }: { project: Project; running: boolea
           <div class="sd-player__overlay sd-player__overlay--offline" role="status">
             <WifiOff size={22} aria-hidden="true" />
             <p class="sd-player__overlay-title">The player needs a connection</p>
-            <p class="sd-player__overlay-note">Your project is saved on this device. It plays again as soon as you're back online.</p>
+            <p class="sd-player__overlay-note">Your project is safe, and it plays again as soon as you're back online.</p>
           </div>
         )}
 

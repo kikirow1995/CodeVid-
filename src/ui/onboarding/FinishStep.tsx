@@ -1,7 +1,7 @@
 /** Step 4: summary of what's connected, then into the app. */
 import type { ComponentChildren } from 'preact';
 import { CircleCheck, CircleDashed, HardDrive, Plus, Sparkles, Wand } from 'lucide-preact';
-import { activeModels, connectionState, inClaudeApp, settings } from '../../app/state';
+import { activeModels, connectionState, inClaudeApp, savesToAccount, settings } from '../../app/state';
 import { cx, pluralize } from '../kit';
 import { BrandMark } from '../shell/Brand';
 import { providerCatalog } from '../settings/providers-catalog';
@@ -39,7 +39,8 @@ export function FinishStep() {
           {providers.length > 0 ? providers.map((p) => p.name).join(', ') : `Built-in graphics, music and sound.${inClaude ? '' : ' Add providers any time.'}`}
         </Check>
         <Check ok icon={HardDrive} title="Private by design">
-          Projects stay on this device.{inClaude ? '' : ' Keys only go to the services you chose.'}
+          {savesToAccount.value ? 'Projects are saved to your Claude account, where only you can see them.' : 'Projects stay on this device.'}
+          {inClaude ? '' : ' Keys only go to the services you chose.'}
         </Check>
       </ul>
       <p class="ob-tip">

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { BookOpenText, Download, Info, Lock, RefreshCw, RotateCcw, Sparkles, TriangleAlert } from 'lucide-preact';
 import { serviceIssues, type ServiceIssue } from '../../../app/container';
 import { checkForAppUpdate, serviceWorkerEnabled } from '../../../app/pwa';
-import { isStandalone, online, updateReady } from '../../../app/state';
+import { isStandalone, online, savesToAccount, updateReady } from '../../../app/state';
 import { Badge, Button, openSheet, Spinner } from '../../kit';
 import { BrandMark, Wordmark } from '../../shell/Brand';
 import { currentInstallMode, startInstall } from '../../shell/InstallHint';
@@ -48,7 +48,10 @@ export function AboutSection() {
             <Lock size={16} aria-hidden="true" /> Privacy
           </span>
           <p>
-            CodeVid has no accounts, analytics or servers of its own. Your projects, shortcuts, settings and keys are stored only in this browser on this device.
+            CodeVid has no accounts, analytics or servers of its own.{' '}
+            {savesToAccount.value
+              ? 'Your projects, shortcuts and settings are kept in this browser and in your Claude account, where only you can see them.'
+              : 'Your projects, shortcuts, settings and keys are stored only in this browser on this device.'}
           </p>
           <p>
             When you build, your prompt and project files are sent to Anthropic (or to Claude through the Claude app) to do the work. Media prompts go only to the providers

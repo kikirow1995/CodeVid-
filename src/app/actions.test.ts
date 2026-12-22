@@ -42,6 +42,7 @@ import type { AppStorage } from '../storage/types';
 import { KNOWN_MODELS } from '../claude';
 import { MODELS_KV_KEY } from './models-cache';
 import {
+  accountStatus,
   connectionState,
   currentProject,
   exportJobs,
@@ -446,6 +447,25 @@ describe('projects', () => {
     await actions.deleteAsset(p.id, asset!.id);
     expect(getCoreServices().projects.get(p.id)!.assets).toEqual([]);
     expect(await storage.getBlob(p.id, asset!.id)).toBeUndefined();
+  });
+
+  it('says which files stay on this device when work is saved to the Claude account', async () => {
+    const p = await actions.createProject();
+    const file = (name: string, mb: number) => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), new Uint8Array(mb * 1024 * 1024)], name, { type: 'image/png' });
+    const said = () => messages().filter((m) => /Claude account/.test(m));
+
+    await actions.addAssetFromFile(p.id, file('big.png', 5));
+    expect(said()).toEqual([]);
+
+    accountStatus.value = { state: 'saved', incoming: 0, mediaBytes: 0 };
+    await actions.addAssetFromFile(p.id, file('small.png', 1));
+    expect(said()).toEqual([]);
+    await actions.addAssetFromFile(p.id, file('large.png', 5));
+    expect(said().at(-1)).toMatch(/“large.png” is over 4.0 MB, .*, so it (stays|is gone)/);
+    accountStatus.value = { state: 'saved', incoming: 0, mediaBytes: 45 * 1024 * 1024 };
+    await actions.addAssetFromFile(p.id, file('last.png', 1));
+    expect(said().at(-1)).toMatch(/no room left for “last.png”, so it/);
+    accountStatus.value = null;
   });
 
   it('rejects a write that cannot be saved with a readable reason, so the editor keeps the draft', async () => {

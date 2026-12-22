@@ -135,6 +135,11 @@ describe('memory storage', () => {
     expect(await s.kvGet<{ fetchedAt: number }>('models')).toEqual({ fetchedAt: 5 });
     await s.kvSet('models', undefined);
     expect(await s.kvGet('models')).toBeUndefined();
+    const add = (list: string[] = []) => [...list, 'x'];
+    await Promise.all([s.kvUpdate('list', add), s.kvUpdate('list', add)]);
+    expect(await s.kvGet('list')).toEqual(['x', 'x']);
+    await s.kvUpdate('list', () => undefined);
+    expect(await s.kvGet('list')).toBeUndefined();
     await s.putProject(project('a'));
     await s.saveSettings(DEFAULT_SETTINGS);
     await s.clearAll();

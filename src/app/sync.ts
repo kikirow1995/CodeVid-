@@ -89,3 +89,30 @@ export function createSyncChannel(name: string): SyncChannel | null {
     },
   };
 }
+
+/**
+ * The channel plus news from this window itself: when the user's Claude account changes the shared
+ * database (./account), `announce` tells the listeners here as well as the other windows.
+ */
+export function withAnnouncements(channel: SyncChannel | null): SyncChannel & { announce(message: SyncMessage): void } {
+  const listeners = new Set<(message: SyncMessage) => void>();
+  return {
+    post: (message) => channel?.post(message),
+    subscribe(fn) {
+      listeners.add(fn);
+      const unsubscribe = channel?.subscribe(fn);
+      return () => {
+        listeners.delete(fn);
+        unsubscribe?.();
+      };
+    },
+    close() {
+      listeners.clear();
+      channel?.close();
+    },
+    announce(message) {
+      for (const fn of [...listeners]) fn(message);
+      channel?.post(message);
+    },
+  };
+}

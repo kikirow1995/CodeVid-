@@ -22,7 +22,7 @@ export function FatalScreen({ message }: { message: string }) {
       await resetEverything();
     } catch (e) {
       setBusy(false);
-      setResetError(`Couldn't reset: ${errorMessage(e)}. Clear this site's data in your browser settings instead.`);
+      setResetError(`Couldn't reset: ${errorMessage(e).replace(/\.$/, '')}. Clear this site's data in your browser settings instead.`);
     }
   };
 

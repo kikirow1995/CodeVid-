@@ -3,7 +3,7 @@ import { useEffect } from 'preact/hooks';
 import { ChevronLeft, CircleExclamationPoint, Copy, Ellipsis, FileDown, Pencil, Share, Trash } from 'lucide-preact';
 import type { Project } from '../../types';
 import { actions } from '../../app/actions';
-import { exportJobs } from '../../app/state';
+import { exportJobs, savesToAccount } from '../../app/state';
 import { IconButton, confirmDialog, promptDialog } from '../kit';
 import { openMenu } from './common/menu';
 import { openExportSheet } from './export/ExportSheet';
@@ -64,7 +64,7 @@ export function StudioTopBar({ project }: { project: Project }) {
     } else if (choice === 'delete') {
       const ok = await confirmDialog({
         title: 'Delete this project?',
-        message: `“${project.title}” and its files, assets and history will be removed from this device. This can’t be undone.`,
+        message: `“${project.title}” and its files, assets and history will be removed from ${savesToAccount.peek() ? 'your Claude account and all your devices' : 'this device'}. This can’t be undone.`,
         confirmLabel: 'Delete',
         danger: true,
       });

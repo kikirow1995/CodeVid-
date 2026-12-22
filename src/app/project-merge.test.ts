@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage, Project, ProjectFile } from '../types';
-import { mergeProject } from './project-merge';
+import { mergeCopies, mergeProject } from './project-merge';
 
 const limits = { messages: 500, versions: 30 };
 const file = (path: string, content: string): ProjectFile => ({ path, content, updatedAt: 1 });
@@ -78,5 +78,50 @@ describe('mergeProject', () => {
     const merged = mergeProject(base, local, remote, limits);
     expect(merged.messages.map((x) => x.text)).toEqual(['edited']);
     expect(merged.assets).toEqual([]);
+  });
+});
+
+describe('mergeCopies', () => {
+  const clone = (p: Project): Project => structuredClone(p);
+  const at = (path: string, content: string, updatedAt: number): ProjectFile => ({ path, content, updatedAt });
+
+  it('knows from the common copy what each side changed and removed', () => {
+    const base = project({
+      title: 'Base',
+      aspect: '9:16',
+      files: { 'a.js': file('a.js', 'a'), 'b.js': file('b.js', 'b'), 'c.js': file('c.js', 'c') },
+      messages: [msg('m1', 1), msg('m2', 2)],
+    });
+    const local = clone({ ...base, title: 'Mine', files: { 'a.js': at('a.js', 'mine', 5), 'b.js': file('b.js', 'b') }, messages: [msg('m1', 1), msg('m2', 2), msg('mine', 3)], updatedAt: 5 });
+    const remote = clone({ ...base, aspect: '1:1', files: { 'a.js': file('a.js', 'a'), 'b.js': at('b.js', 'theirs', 9), 'c.js': file('c.js', 'c') }, messages: [msg('m2', 2), msg('theirs', 4)], updatedAt: 9 });
+    const merged = mergeCopies(local, remote, clone(base), limits);
+    expect(Object.fromEntries(Object.values(merged.files).map((f) => [f.path, f.content]))).toEqual({ 'a.js': 'mine', 'b.js': 'theirs' });
+    expect(merged).toMatchObject({ title: 'Mine', aspect: '1:1', updatedAt: 9 });
+    expect(merged.messages.map((m) => m.id)).toEqual(['m2', 'mine', 'theirs']);
+  });
+
+  it('without a common copy loses nothing: the newest text wins, and entries of either side stay', () => {
+    const mine = project({
+      title: 'Older',
+      files: { 'a.js': at('a.js', 'newer here', 8), 'b.js': at('b.js', 'older here', 2), 'mine.js': at('mine.js', 'm', 1) },
+      messages: [msg('m1', 1), { ...msg('m2', 2), text: 'older' }],
+      updatedAt: 8,
+    });
+    const theirs = project({
+      title: 'Newer',
+      files: { 'a.js': at('a.js', 'older there', 3), 'b.js': at('b.js', 'newer there', 9), 'theirs.js': at('theirs.js', 't', 1) },
+      messages: [{ ...msg('m2', 2), text: 'newer' }, msg('m3', 3)],
+      updatedAt: 9,
+    });
+    for (const merged of [mergeCopies(mine, theirs, undefined, limits), mergeCopies(theirs, mine, undefined, limits)]) {
+      expect(Object.fromEntries(Object.values(merged.files).map((f) => [f.path, f.content]))).toEqual({
+        'a.js': 'newer here',
+        'b.js': 'newer there',
+        'mine.js': 'm',
+        'theirs.js': 't',
+      });
+      expect(merged.title).toBe('Newer');
+      expect(merged.messages.map((m) => m.text)).toEqual(['m1', 'newer', 'm3']);
+    }
   });
 });

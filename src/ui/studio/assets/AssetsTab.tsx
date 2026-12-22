@@ -24,7 +24,7 @@ import {
 import type { AssetMeta, ID, MediaCapability, Project } from '../../../types';
 import { actions } from '../../../app/actions';
 import { getServices } from '../../../app/container';
-import { currentProject, inClaudeApp } from '../../../app/state';
+import { accountStatus, currentProject, inClaudeApp } from '../../../app/state';
 import { Button, CodeBlock, EmptyState, ProgressBar, Spinner, confirmDialog, cx, formatBytes, formatDuration, formatRelative, openSheet, pluralize, promptDialog } from '../../kit';
 import { openMenu, type MenuItem } from '../common/menu';
 import { attachToComposer } from '../composer/Composer';
@@ -171,7 +171,7 @@ const AssetTile = memo(function AssetTile({ asset, projectId }: { asset: AssetMe
           {!pending && !failed && asset.duration ? <span class="sd-asset__dur">{formatDuration(asset.duration)}</span> : null}
         </div>
         <span class="sd-asset__name">{asset.name}</span>
-        <span class={cx('sd-asset__meta', failed && 'sd-asset__meta--error')}>{failed ? asset.error || 'Generation failed' : pending ? 'Generating…' : assetMetaLine(asset)}</span>
+        <span class={cx('sd-asset__meta', failed && 'sd-asset__meta--error')}>{failed ? asset.error || 'Generation failed' : pending ? 'Generating…' : url === null ? 'Not on this device' : assetMetaLine(asset)}</span>
       </button>
       {asset.kind === 'audio' && asset.status === 'ready' && url && <AudioToggle url={url} name={asset.name} />}
       <button type="button" class="sd-asset__more" aria-label={`Actions for ${asset.name}`} onClick={more}>
@@ -387,6 +387,7 @@ function AssetViewer({ projectId, assetId, onAction }: { projectId: ID; assetId:
   }
   const usedIn = assetUsages(project.files, asset.name);
   const Icon = KIND_ICONS[asset.kind] ?? FileIcon;
+  const accountAway = ['connecting', 'waiting'].includes(accountStatus.value?.state ?? '');
 
   return (
     <div class="sd-viewer">
@@ -397,6 +398,11 @@ function AssetViewer({ projectId, assetId, onAction }: { projectId: ID; assetId:
           <div class="sd-asset__state">
             <CircleX size={28} aria-hidden="true" />
             <span>{asset.error || 'Generation failed'}</span>
+          </div>
+        ) : url === null ? (
+          <div class="sd-asset__state">
+            <Icon size={28} aria-hidden="true" />
+            <span>This file isn’t on this device. {accountAway ? 'It may still arrive from your Claude account.' : 'Upload it here again to use it.'}</span>
           </div>
         ) : !url ? (
           <Spinner label="Loading" />

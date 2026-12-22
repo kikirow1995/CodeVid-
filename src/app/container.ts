@@ -15,13 +15,15 @@ import { createOrchestrator } from '../agents';
 import { createPreviewService } from '../preview';
 import { createProviderService } from '../providers';
 import { createShortcutService } from '../shortcuts';
-import { DB_NAME, createStorage } from '../storage';
+import { DB_NAME, createStorage, type AppStorage } from '../storage';
 import type { AppServices } from '../services';
+import type { AccountStorage } from './account/storage';
+import type { AccountListener, AccountSync } from './account/sync';
 import { emptyShortcuts, unavailableOrchestrator, unavailablePreview, unavailableProviders } from './fallbacks';
 import { createProjectGateway, type AppProjectGateway } from './projects';
 import { errorText } from './redact';
 import { inClaudeApp, models, settings } from './state';
-import { createSyncChannel, type SyncChannel } from './sync';
+import { createSyncChannel, withAnnouncements, type SyncChannel } from './sync';
 
 export interface ServiceIssue {
   service: 'providers' | 'shortcuts' | 'preview' | 'orchestrator' | 'connection';
@@ -32,10 +34,12 @@ export interface ServiceIssue {
 export interface CoreServices extends AppServices {
   projects: AppProjectGateway;
   /**
-   * Change notices between windows (tabs, installed app) on the same database; null when the
-   * storage is not shared (memory) or BroadcastChannel is unavailable.
+   * Change notices between windows (tabs, installed app) on the same database, and inside Claude
+   * also from the user's account; null when neither applies.
    */
   sync?: SyncChannel | null;
+  /** Inside Claude: keeps the user's work in their Claude account too. */
+  account?: AccountSync;
 }
 
 export interface CreateServicesOptions {
@@ -50,8 +54,9 @@ export interface CreateServicesOptions {
   onRunActive?(active: boolean): void;
   /** Another tab upgraded the database schema. */
   onVersionChange?(): void;
-  /** Another window deleted a project (it was dropped from memory here). */
+  /** Another window or device deleted a project (it was dropped from memory here). */
   onRemoteDelete?(projectId: ID): void;
+  onAccount?: Pick<AccountListener, 'onStatus' | 'onReset'>;
   /** Inject the change-notice channel (tests); default: a BroadcastChannel for persistent storage. */
   sync?: SyncChannel | null;
 }
@@ -108,14 +113,30 @@ function attempt<T>(service: ServiceIssue['service'], create: () => T, fallback:
   }
 }
 
+/** Local storage; in the version that runs inside Claude, kept in step with the user's Claude account. */
+async function openStorage({ dbName, onVersionChange }: CreateServicesOptions): Promise<AppStorage> {
+  const open = (name?: string) => createStorage({ dbName: name, onVersionChange });
+  if (!__ARTIFACT_BUILD__) return open(dbName);
+  const { openAccountStorage } = await import('./account/storage');
+  return openAccountStorage(open, dbName);
+}
+
 /** Create all services (storage first). Called once by actions.init(). */
 export async function createServices(opts: CreateServicesOptions = {}): Promise<CoreServices> {
   issues = [];
   resetConnection();
-  const storage = opts.storage ?? (await createStorage({ dbName: opts.dbName, onVersionChange: opts.onVersionChange }));
+  const storage: Storage & Partial<AccountStorage> = opts.storage ?? (await openStorage(opts));
   currentSync?.close();
   // Only a shared (IndexedDB) database has other windows to tell.
-  const sync = opts.sync !== undefined ? opts.sync : storage.persistent ? createSyncChannel(`codevid-sync:${opts.dbName ?? DB_NAME}`) : null;
+  const windows = opts.sync !== undefined ? opts.sync : storage.persistent ? createSyncChannel(`codevid-sync:${storage.dbName ?? opts.dbName ?? DB_NAME}`) : null;
+  let sync = windows;
+  const { account } = storage;
+  if (account) {
+    const hub = withAnnouncements(windows);
+    windows?.subscribe((message) => account.noticed(message));
+    account.listen({ ...opts.onAccount, notify: hub.announce });
+    sync = hub;
+  }
   currentSync = sync;
 
   const providers: ProviderService = attempt('providers', () => createProviderService(() => settings.value), unavailableProviders);
@@ -157,12 +178,12 @@ export async function createServices(opts: CreateServicesOptions = {}): Promise<
     unavailableOrchestrator,
   );
 
-  // Another window changed the shortcut library: re-read it (settings are handled by the actions).
+  // The shortcut library changed elsewhere: re-read it (settings are handled by the actions).
   sync?.subscribe((message) => {
     if (message.type === 'shortcuts') void finalShortcuts.refresh?.().catch(() => undefined);
   });
 
-  const services: CoreServices = { storage, connection, preview: finalPreview, providers, shortcuts: finalShortcuts, orchestrator, projects, sync };
+  const services: CoreServices = { storage, connection, preview: finalPreview, providers, shortcuts: finalShortcuts, orchestrator, projects, sync, account };
   current = services;
   return services;
 }

@@ -1,6 +1,7 @@
 /** Shown until appReady: brand mark with a gentle "recording" pulse; offers a reload if start-up stalls. */
 import { useEffect, useState } from 'preact/hooks';
 import { RotateCw } from 'lucide-preact';
+import { startupNote } from '../../app/state';
 import { Button } from '../kit';
 import { BrandMark, Wordmark } from './Brand';
 
@@ -24,6 +25,7 @@ export function BootSplash() {
       <div class="sh-splash__bar" aria-hidden="true">
         <span />
       </div>
+      {startupNote.value && <p class="sh-splash__note">{startupNote.value}</p>}
       {slow && (
         <div class="sh-splash__slow">
           <p>This is taking longer than usual.</p>

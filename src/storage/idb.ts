@@ -161,6 +161,7 @@ export async function openIdbStorage(dbName: string, opts: IdbStorageOptions = {
 
   return {
     kind: 'indexeddb',
+    dbName,
     persistent: true,
 
     loadSettings: () => withDb((d) => d.get('settings', SETTINGS_KEY)),
@@ -264,6 +265,21 @@ export async function openIdbStorage(dbName: string, opts: IdbStorageOptions = {
       await withDb(async (d) => {
         if (value === undefined) await d.delete('kv', key);
         else await d.put('kv', value, key);
+      });
+    },
+    kvUpdate: async <T>(key: string, change: (value: T | undefined) => T | undefined) => {
+      await withDb(async (d) => {
+        const tx = d.transaction('kv', 'readwrite');
+        const done = tx.done;
+        try {
+          const value = (await tx.store.get(key)) as T | undefined;
+          const next = change(value);
+          if (next !== value) await (next === undefined ? tx.store.delete(key) : tx.store.put(next, key));
+          await done;
+        } catch (e) {
+          done.catch(() => undefined);
+          throw e;
+        }
       });
     },
 

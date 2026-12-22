@@ -13,6 +13,7 @@ import type {
   RunState,
   Settings,
 } from '../types';
+import type { AccountStatus } from './account/sync';
 import { DEFAULT_SETTINGS } from './defaults';
 
 // ───────────────────────────── Routing ─────────────────────────────
@@ -43,6 +44,8 @@ export const toasts = signal<Toast[]>([]);
 
 /** True once settings, projects and services are initialised. */
 export const appReady = signal(false);
+/** What the splash says while start-up waits for something. */
+export const startupNote = signal<string | null>(null);
 /** Fatal init error (storage broken etc.). */
 export const appError = signal<string | null>(null);
 /** A new version of the app is waiting (service worker); the shell offers "Reload". */
@@ -58,6 +61,15 @@ export const online = signal(typeof navigator === 'undefined' ? true : navigator
 export const storageInfo = signal<{ persistent: boolean; used?: number; quota?: number; persisted?: boolean }>({
   persistent: true,
 });
+/** Inside Claude: how saving to the user's Claude account is going. Null everywhere else. */
+export const accountStatus = signal<AccountStatus | null>(null);
+/** Work is kept in the user's Claude account as well, not only on this device. */
+export const savesToAccount = computed(() => {
+  const state = accountStatus.value?.state;
+  return state !== undefined && state !== 'off' && state !== 'readonly';
+});
+/** Closing the page now would lose work: this browser keeps nothing, and the account hasn't got everything yet. */
+export const unsavedWork = computed(() => !storageInfo.value.persistent && ['saving', 'waiting', 'full'].includes(accountStatus.value?.state ?? ''));
 
 // ───────────────────────────── Settings & connection ─────────────────────────────
 

@@ -19,6 +19,7 @@ import { adoptStoredSettings, applyCachedModels, readModelsCache, syncConnection
 import { isFresh } from './models-cache';
 import { deleteDatabase, DB_NAME, isAppStorage, isQuotaError } from '../storage';
 import {
+  accountStatus,
   activeRuns,
   appError,
   appReady,
@@ -31,7 +32,9 @@ import {
   online,
   route,
   settings,
+  startupNote,
   storageInfo,
+  unsavedWork,
   type Route,
 } from './state';
 
@@ -41,6 +44,8 @@ type CoreActions = Pick<
 >;
 
 const CLAUDE_DETECT_TIMEOUT_MS = 2500;
+/** Longest a device without settings waits for the ones in the user's Claude account. */
+const ACCOUNT_START_MS = 10_000;
 /** Longest a reset waits for stopped runs to wind down before it deletes the data. */
 const RESET_SETTLE_MS = 1500;
 
@@ -71,6 +76,49 @@ export function coreActions(self: AppActions): CoreActions {
     }
   }
 
+  let warnedTabOnly = false;
+  /** Nothing survives this tab: say so once. In Claude, work is normally in the account as well. */
+  function warnIfTabOnly(services: CoreServices): void {
+    const kept = services.account && !['off', 'readonly'].includes(accountStatus.peek()?.state ?? '');
+    if (warnedTabOnly || services.storage.persistent || kept) return;
+    warnedTabOnly = true;
+    self.toast(
+      inClaudeApp.peek()
+        ? 'Storage is not available here, so your work lives only in this tab. Export projects to keep them.'
+        : "This browser isn't saving data (private mode?). Your work lives only in this tab.",
+      'warn',
+      { timeoutMs: 10_000 },
+    );
+  }
+
+  /** Delete everything on this device and start over. */
+  async function clearDevice(): Promise<void> {
+    resetting = true;
+    cancelAllWork();
+    const services = hasServices() ? getCoreServices() : null;
+    let dbName: string | undefined;
+    if (services) {
+      const { storage, projects } = services;
+      // Nothing may write after the wipe: pending saves, stopped runs' final state and the
+      // page-hide flush would otherwise re-create the database with the deleted projects.
+      projects.dispose();
+      services.sync?.close();
+      await settleAllWork(RESET_SETTLE_MS);
+      if (isAppStorage(storage)) {
+        dbName = storage.dbName;
+        // Deleting the database below covers a failure.
+        await storage.clearAll().catch(() => undefined);
+        // Closed for good: later operations reject instead of re-opening (re-creating) the database.
+        storage.close();
+      }
+    }
+    if (typeof indexedDB !== 'undefined') await deleteDatabase(dbName ?? DB_NAME);
+    for (const job of exportJobs.peek()) if (job.result?.url) URL.revokeObjectURL(job.result.url);
+    revokeAllUrls();
+    clearToasts();
+    page.restart();
+  }
+
   function onRouteChange(next: Route): void {
     if (next.name === 'studio' && currentProject.peek()?.id !== next.projectId) void self.openProject(next.projectId);
   }
@@ -84,8 +132,8 @@ export function coreActions(self: AppActions): CoreActions {
     });
     window.addEventListener('pagehide', flush);
     window.addEventListener('beforeunload', (e) => {
-      if (resetting || !busy.peek()) return;
-      // Desktop browsers ask before leaving while a build or export runs.
+      if (resetting || !(busy.peek() || unsavedWork.peek())) return;
+      // Desktop browsers ask before leaving while a build or export runs, or work isn't saved anywhere yet.
       e.preventDefault();
       e.returnValue = '';
     });
@@ -131,7 +179,14 @@ export function coreActions(self: AppActions): CoreActions {
             const at = route.peek();
             if (at.name !== 'studio' || at.projectId !== projectId) return;
             self.navigate({ name: 'projects' }, { replace: true });
-            self.toast('This project was deleted in another window.', 'info');
+            self.toast(`This project was deleted ${accountStatus.peek() ? 'on another device or in another window' : 'in another window'}.`, 'info');
+          },
+          onAccount: {
+            onStatus: (status) => {
+              accountStatus.value = status;
+              if (appReady.peek() && hasServices()) warnIfTabOnly(getCoreServices());
+            },
+            onReset: () => void clearDevice(),
           },
         }),
       ]);
@@ -141,20 +196,17 @@ export function coreActions(self: AppActions): CoreActions {
       let stored;
       try {
         stored = await services.storage.loadSettings();
+        if (services.account && !stored?.onboarded) {
+          // New to this device, or this browser forgets: the user may well have been here before.
+          startupNote.value = 'Looking for your work in your Claude account…';
+          if (await services.account.waitFor('start', ACCOUNT_START_MS)) stored = await services.storage.loadSettings();
+        }
       } catch (e) {
         self.toast(`Couldn't read your saved settings: ${errorText(e)}`, 'warn');
       }
-      settings.value = withEnvironmentDefaults(normalizeSettings(stored), inClaude);
+      settings.value = withEnvironmentDefaults(normalizeSettings(stored), inClaudeApp.peek());
       storageInfo.value = { persistent: services.storage.persistent };
-      if (!services.storage.persistent) {
-        self.toast(
-          inClaude
-            ? 'Storage is not available here, so your work lives only in this tab. Export projects to keep them.'
-            : "This browser isn't saving data (private mode?). Your work lives only in this tab.",
-          'warn',
-          { timeoutMs: 10_000 },
-        );
-      }
+      warnIfTabOnly(services);
       syncConnectionState();
 
       await services.projects.loadList().catch((e: unknown) => self.toast(`Couldn't load your projects: ${errorText(e)}`, 'error'));
@@ -171,10 +223,16 @@ export function coreActions(self: AppActions): CoreActions {
       if (initial.name === 'studio') void self.openProject(initial.projectId);
 
       wirePageLifecycle(services);
-      // Settings saved in another window (projects and shortcuts follow on their own).
+      // Settings saved in another window or on another device (projects and shortcuts follow on their own).
       services.sync?.subscribe((message) => {
-        if (message.type === 'settings' && !resetting) void adoptStoredSettings(self);
+        if (message.type !== 'settings' || resetting) return;
+        const { onboarded: before } = settings.peek();
+        void adoptStoredSettings(self).then(() => {
+          // The welcome tour was finished there.
+          if (!before && settings.peek().onboarded && route.peek().name === 'onboarding') self.navigate({ name: 'projects' }, { replace: true });
+        });
       });
+      startupNote.value = null;
       appReady.value = true;
       void backgroundStartup(services, isFresh(modelsCache, Date.now())).catch((e: unknown) => console.warn('[init] background startup:', errorText(e)));
     } catch (e) {
@@ -222,29 +280,12 @@ export function coreActions(self: AppActions): CoreActions {
     },
 
     async resetApp() {
-      resetting = true;
-      cancelAllWork();
-      const services = hasServices() ? getCoreServices() : null;
-      if (services) {
-        const { storage, projects } = services;
-        // Nothing may write after the wipe: pending saves, stopped runs' final state and the
-        // page-hide flush would otherwise re-create the database with the deleted projects.
-        projects.dispose();
-        services.sync?.close();
-        await settleAllWork(RESET_SETTLE_MS);
-        try {
-          if (isAppStorage(storage)) await storage.clearAll();
-        } catch {
-          // Deleting the database below covers it.
-        }
-        // Closed for good: later operations reject instead of re-opening (re-creating) the database.
-        if (isAppStorage(storage)) storage.close();
-      }
-      if (typeof indexedDB !== 'undefined') await deleteDatabase(DB_NAME);
-      for (const job of exportJobs.peek()) if (job.result?.url) URL.revokeObjectURL(job.result.url);
-      revokeAllUrls();
-      clearToasts();
-      page.restart();
+      const account = hasServices() ? getCoreServices().account : undefined;
+      // First, because this device can always be cleared, and its copy would come back from the account.
+      await account?.wipe().catch(() => {
+        throw new Error("Your Claude account isn't answering, so nothing has been deleted yet. Check your connection and try again.");
+      });
+      await clearDevice();
     },
 
     async promptInstall() {

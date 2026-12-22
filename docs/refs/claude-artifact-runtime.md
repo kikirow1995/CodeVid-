@@ -6,7 +6,7 @@ viewer, `window.claude` exists before page scripts run and carries ONLY `use(nam
 indistinguishable; can take 60+ s when no viewer answers; never resolves within the script's first
 run). Outside a Claude viewer `window.claude` is undefined. Namespaces are frozen: never assign to them.
 
-The page must DECLARE capabilities (done at publish time): `{ sample: { images: true }, downloads: true }`.
+The page must DECLARE capabilities (done at publish time): `{ sample: { images: true }, downloads: true, db: {}, user: {} }`.
 
 ## sample — ask Claude on the viewer's own Claude account
 ```ts
@@ -54,13 +54,37 @@ Allowed extensions include gif png jpg jpeg webp mp4 webm txt json md html svg z
 refused for self-encoded files). Call from a click handler. Errors: `declined` (never auto-retry),
 `rate_limited`, `too_large`, `rejected_extension`, `bad_request`, `host_unavailable`, `unavailable`, …
 
+## db and user — where the user's work is kept
+```ts
+const db = await claude.use("db");                  // null → signed out, or not available: work stays on the device
+const user = await claude.use("user");
+const id = await user.id();                         // 'u_…' or null; stable for this artifact
+const doc = db.doc(`data/users/${id}/codevid`);     // even number of segments: a document
+await doc.set({ … }); const snap = await doc.get(); // snap.exists, snap.data() (frozen)
+const stop = doc.collection("projects").onSnapshot((snap) => snap.docs, (error) => …);
+```
+- `data/users/<id>/…` can be read and written by that person only, not even by the artifact's owner. Everything
+  else is shared between the artifact's viewers.
+- A document holds at most 262,144 bytes; a database 100 MB and 25,000 documents, for all viewers together. Ids:
+  letters, digits and `_ - . ~ : @ +`, up to 200 bytes. At most 64 subscriptions.
+- No transactions: the last writer of a document wins, and a write can land late or twice (a phone that wakes up
+  sends it again). Snapshots carry `metadata.fromCache` and `metadata.hasPendingWrites`: only one with both false
+  says what the account holds.
+- Errors `{code, message}`: `unavailable` and `resource_exhausted` (try again later), `quota_exceeded` (full),
+  `invalid_argument` (malformed, too large, or this person may not write), and `revoked`, `not_granted`,
+  `capability_disabled`, `capability_removed` (over for this page).
+- The data belongs to the artifact: republishing keeps it, deleting the artifact deletes it.
+
+How CodeVid uses it: `docs/ARCHITECTURE.md`, "Saving to the Claude account".
+
 ## Artifact page constraints (from the platform guide)
 - CSP blocks fetch/XHR/WebSocket to other hosts (no provider APIs, no api.anthropic.com) — Claude
   access is only via `sample`. Scripts only inline or from cdnjs/jsdelivr/unpkg; the page's own files
   are fine (`<script src>`/`<link>`/`<iframe src>` of files published with the artifact).
 - No service workers, no Web Share API, no microphone, no direct downloads (use `downloads`), no
-  popups/new windows. IndexedDB/localStorage may be unavailable or partitioned: always fall back to
-  in-memory state and tell the user their work lives only in this tab unless storage works.
-- `<title>` must be followed by `<meta name="claude:search" content="…one-line description…">`.
+  popups/new windows. IndexedDB/localStorage may be unavailable, partitioned or cleared: always fall back to
+  in-memory state, and keep what must last in `db`.
+- `<title>` must be followed by `<meta name="claude:search" content="…">`: two to four plain sentences, under 600
+  characters.
 - The page is framed by the Claude app; keep layouts responsive (phones) and avoid relying on
   fullscreen APIs.

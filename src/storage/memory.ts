@@ -108,6 +108,13 @@ export function createMemoryStorage(): AppStorage {
       if (value === undefined) kv.delete(key);
       else kv.set(key, clone(value));
     },
+    async kvUpdate<T>(key: string, change: (value: T | undefined) => T | undefined) {
+      const value = clone(kv.get(key)) as T | undefined;
+      const next = change(value);
+      if (next === value) return;
+      if (next === undefined) kv.delete(key);
+      else kv.set(key, clone(next));
+    },
 
     async usage() {
       const device = await estimateUsage();

@@ -1,12 +1,15 @@
 /** Storage: usage, persistent storage, project export/import and the full reset. */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { FileDown, FileUp, HardDrive, ShieldCheck, Trash2, TriangleAlert } from 'lucide-preact';
+import { Cloud, FileDown, FileUp, HardDrive, ShieldCheck, Trash2, TriangleAlert } from 'lucide-preact';
 import { actions } from '../../../app/actions';
-import { projectList, storageInfo } from '../../../app/state';
+import { MEDIA_FILE_MAX, MEDIA_TOTAL_MAX } from '../../../app/account/limits';
+import type { AccountStatus } from '../../../app/account/sync';
+import { accountStatus, inClaudeApp, projectList, savesToAccount, storageInfo } from '../../../app/state';
 import type { ProjectSummary } from '../../../types';
 import { Badge, Button, formatBytes, formatRelative, openSheet, pluralize, ProgressBar } from '../../kit';
 import { kindIcon, kindLabel } from '../../projects/kinds';
 import { markFresh } from '../../projects/fresh';
+import { accountFull, accountWaiting, notInAccount } from '../../shell/account';
 import { attempt, notify, tick } from '../../shell/guard';
 import { confirmReset, resetEverything } from '../../shell/reset';
 import { usageShare } from '../catalog';
@@ -23,6 +26,10 @@ export function StorageSection() {
   useEffect(() => {
     void actions.refreshStorageInfo();
   }, []);
+
+  const [resetting, setResetting] = useState(false);
+  const account = accountStatus.value;
+  const inAccount = savesToAccount.value;
 
   const { used, quota, persisted } = info;
   const canPersist = canAskToPersist() && info.persistent;
@@ -42,32 +49,54 @@ export function StorageSection() {
   const reset = async () => {
     if (!(await confirmReset())) return;
     tick('error');
-    await attempt(resetEverything, "Couldn't reset the app. Clear this site's data in your browser settings instead");
+    setResetting(true);
+    // On success the page restarts.
+    await attempt(resetEverything, inAccount ? "Couldn't reset the app" : "Couldn't reset the app. Clear this site's data in your browser settings instead");
+    setResetting(false);
   };
 
   return (
-    <Group id="storage" icon={HardDrive} title="Storage" lead="Projects, media, shortcuts and keys live only on this device.">
+    <Group
+      id="storage"
+      icon={HardDrive}
+      title="Storage"
+      lead={
+        inAccount
+          ? `Your work is saved to your Claude account.${info.persistent ? ' This device keeps a copy to work with.' : ''}`
+          : `Projects, media${inClaudeApp.value ? ' and shortcuts' : ', shortcuts and keys'} live only on this device.`
+      }
+    >
+      {account && (
+        <Panel>
+          <AccountRow status={account} />
+        </Panel>
+      )}
       <Panel>
-        <div class="st-row st-row--stack">
-          <span class="st-row__label">Space used</span>
-          {used !== undefined ? (
-            <>
-              {quota ? <ProgressBar value={Math.max(0.01, used / quota)} label="Storage used" /> : null}
-              <span class="st-usage">
-                <strong>{formatBytes(used)}</strong>
-                {quota ? <span>{`${usageShare(used, quota)} of ${formatBytes(quota)} available`}</span> : null}
-              </span>
-            </>
-          ) : (
-            <span class="st-row__hint">This browser doesn't report storage use.</span>
-          )}
-          <span class="st-row__hint">{pluralize(count, 'project')} on this device</span>
-        </div>
-        {!info.persistent && (
+        {info.persistent ? (
+          <div class="st-row st-row--stack">
+            <span class="st-row__label">Space used</span>
+            {used !== undefined ? (
+              <>
+                {quota ? <ProgressBar value={Math.max(0.01, used / quota)} label="Storage used" /> : null}
+                <span class="st-usage">
+                  <strong>{formatBytes(used)}</strong>
+                  {quota ? <span>{`${usageShare(used, quota)} of ${formatBytes(quota)} available`}</span> : null}
+                </span>
+              </>
+            ) : (
+              <span class="st-row__hint">This browser doesn't report storage use.</span>
+            )}
+            <span class="st-row__hint">{pluralize(count, 'project')} on this device</span>
+          </div>
+        ) : (
           <div class="st-row st-row--status">
-            <Note icon={TriangleAlert} tone="warn">
-              This browser isn't saving data (private mode?). Your work lives only in this tab: export projects you want to keep.
-            </Note>
+            {inAccount ? (
+              <Note>This browser doesn't keep CodeVid's data, so your work comes from your Claude account each time you open it.</Note>
+            ) : (
+              <Note icon={TriangleAlert} tone="warn">
+                This browser isn't saving data (private mode?). Your work lives only in this tab: export projects you want to keep.
+              </Note>
+            )}
           </div>
         )}
         {canPersist &&
@@ -103,13 +132,54 @@ export function StorageSection() {
       </Panel>
 
       <Panel tone="danger">
-        <Row label="Reset app" hint="Deletes every project, shortcut, setting and key on this device. Export anything you want to keep first.">
-          <Button size="sm" variant="danger" icon={Trash2} onClick={() => void reset()}>
+        <Row
+          label="Reset app"
+          hint={`Deletes every project, shortcut${inAccount ? ' and setting, here and in your Claude account' : ', setting and key on this device'}. Export anything you want to keep first.`}
+        >
+          <Button size="sm" variant="danger" icon={Trash2} loading={resetting} onClick={() => void reset()}>
             Reset…
           </Button>
         </Row>
       </Panel>
     </Group>
+  );
+}
+
+const ACCOUNT_BADGE: Record<AccountStatus['state'], [string, 'success' | 'warn' | 'neutral']> = {
+  connecting: ['Connecting…', 'neutral'],
+  saving: ['Saving…', 'neutral'],
+  saved: ['Saved', 'success'],
+  waiting: ['Waiting', 'warn'],
+  full: ['Full', 'warn'],
+  readonly: ['Off', 'neutral'],
+  off: ['Off', 'neutral'],
+};
+
+function AccountRow({ status: { state, incoming, mediaBytes } }: { status: AccountStatus }) {
+  const [label, tone] = ACCOUNT_BADGE[state];
+  const hint =
+    state === 'waiting'
+      ? accountWaiting()
+      : state === 'full'
+        ? accountFull()
+        : state === 'off' || state === 'readonly'
+          ? notInAccount()
+          : 'Projects, shortcuts and settings are saved there as you work. Only you can see them.';
+  return (
+    <>
+      <Row label="Your Claude account" hint={hint}>
+        <Badge tone={tone} icon={Cloud}>
+          {incoming ? `Getting ${incoming}…` : label}
+        </Badge>
+      </Row>
+      {savesToAccount.value && (
+        <div class="st-row st-row--stack">
+          <span class="st-row__hint">
+            Uploads of up to {formatBytes(MEDIA_FILE_MAX)} are saved there too: {formatBytes(mediaBytes)} of {formatBytes(MEDIA_TOTAL_MAX)} used. Larger ones {storageInfo.value.persistent ? 'stay on this device' : 'last until you close CodeVid'}.
+          </span>
+        </div>
+      )}
+    </>
   );
 }
 

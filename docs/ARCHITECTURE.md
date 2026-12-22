@@ -83,6 +83,7 @@ post-processing → overlays → frame-end hooks) and `ORDER` for draw orders.
 | `src/providers/` + `proxy/` | `createProviderService(getSettings)`, `PROVIDERS`; `proxy/worker.js` optional CORS relay |
 | `src/shortcuts/` | `createShortcutService(deps)` (+ BM25 index, seeds, validation) |
 | `src/storage/`, `src/app/actions.ts`, `src/app/container.ts`, `src/app/pwa.ts`, `scripts/`, `public/manifest.webmanifest`, `public/icons/` | `createStorage()`, `actions`, `createServices`/`getServices`, service worker plugin, icons |
+| `src/app/account/` | Artifact build only: `openAccountStorage()` wraps `createStorage()` and keeps it in step with the user's Claude account ([below](#saving-to-the-claude-account-srcappaccount)). |
 | `src/main.tsx`, `src/app.tsx`, `src/ui/shell/`, `src/ui/onboarding/`, `src/ui/projects/`, `src/ui/settings/` | `App`, screens |
 | `src/ui/studio/`, `src/ui/shortcuts/` | `StudioScreen({projectId})`, `ShortcutsScreen()` |
 | `src/ui/kit/` | Design-system components (below). Additive changes only. |
@@ -115,8 +116,36 @@ Each place has one: inside Claude it is always the Claude account, everywhere el
   Models API (new models appear automatically), adaptive thinking, effort, prompt caching, tools, refusal fallback.
 * **Claude account** (artifact build, `npm run build:artifact`): the artifact runtime's `sample` capability — runs on the
   viewer's own Claude plan, no key. Text only, a handful of tool rounds, effort low/medium/high, so agents write files
-  with the inline file protocol (`src/agents/inline-protocol.ts`). Saving uses the `downloads` capability (no `.mov`).
+  with the inline file protocol (`src/agents/inline-protocol.ts`). Saving files uses the `downloads` capability (no
+  `.mov`), and the user's work is kept in their Claude account (next section).
   What the runtime allows: `docs/refs/claude-artifact-runtime.md`.
+
+### Saving to the Claude account (`src/app/account/`)
+Inside Claude, browser storage is a convenience that can disappear. So the app keeps working on local storage, and
+`AccountSync` (`sync.ts`) keeps that in step with the user's private area of the artifact's database
+(`data/users/<id>/codevid/…`), in the background and in both directions. `storage.ts` hooks it in, the installed app
+doesn't contain it (`__ARTIFACT_BUILD__`), and API keys are never written (settings are saved by named fields).
+
+* **Records** (`records.ts`): a project or an upload is a small *head* document plus its data in parts, because a
+  document holds 256 KB. The database has no transactions and a write can land late or twice, so each window writes
+  parts to two sets of its own in turn and then switches the head over. A reader always finds one whole copy.
+* **Lineage** (`lineage.ts`): a head says how many saves of each device went into it. That, not a clock, tells whether
+  a copy is newer, older (an old write that landed late: this device saves again), or made apart. Copies made apart
+  are merged (`project-merge.ts`, `mergeCopies`): exactly while the app has the common copy in memory, otherwise by the
+  time of each file, keeping whatever only one side has. A deletion counts unless the other side changed the project
+  without having seen it.
+* **Library**: settings and each shortcut are one document, and the newest wins. Built-in shortcuts are left out until
+  they are used or edited, and travel with what the seeding needs to know of them.
+* **Uploads**: up to 4 MB each and 45 MB in all, fetched when they are first needed. Larger ones stay on the device; the
+  Assets tab says so on the others.
+* **Outages**: a save that fails is tried again after 3 s, then after longer waits, up to a minute. While changes wait, a
+  small read every few seconds (`look`) finds out when the account is back, and then everything goes out at once.
+* **Reset app** starts a new *epoch* in the account. Every device that comes back with an older one clears itself.
+* What a device has seen of the account is kept locally under `account:*`, so both sides can change while the app is
+  closed or offline. A second person in the same browser gets a database of their own.
+
+`accountStatus` (state.ts) drives what the user is told. The tests (`sync.test.ts`) run two or more devices against a
+stand-in database (`fake-db.ts`) that delays and fails calls, loses answers and lets old writes land late.
 
 ### App conventions
 * **Phone first**: 360–430 px wide is the main target; 44 px touch targets; safe-area insets; bottom tab bar;

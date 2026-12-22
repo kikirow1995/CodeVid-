@@ -12,6 +12,7 @@
  * }
  */
 import type { AssetMeta, ChatMessage, Project, ProjectFile } from '../types';
+import { base64ToBytes, bytesToBase64 } from './base64';
 import { isValidProjectPath, kindFromMime, mimeFromName, sanitizeAssetName, uniqueName } from './paths';
 import { cleanDuration, cleanTitle, isAspect, isProjectKind, isStyleId } from './project-model';
 
@@ -29,13 +30,6 @@ export const MAX_IMPORT_BYTES = 800 * 1024 * 1024;
 const READ_CHUNK_BYTES = 4 * 1024 * 1024;
 
 const SLICE_BYTES = 3 * 1024 * 1024; // multiple of 3: slice encodings concatenate cleanly
-const CHUNK = 0x8000;
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += CHUNK) binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-  return btoa(binary);
-}
 
 async function blobToBase64Parts(blob: Blob): Promise<string[]> {
   const parts: string[] = [];
@@ -50,12 +44,7 @@ function base64ToBlob(data: string, mime: string): Blob {
   const clean = data.replace(/[^A-Za-z0-9+/=]/g, '');
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   const step = 4 * 1024 * 1024; // multiple of 4
-  for (let i = 0; i < clean.length; i += step) {
-    const binary = atob(clean.slice(i, i + step));
-    const bytes = new Uint8Array(binary.length);
-    for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
-    chunks.push(bytes);
-  }
+  for (let i = 0; i < clean.length; i += step) chunks.push(base64ToBytes(clean.slice(i, i + step)));
   return new Blob(chunks, { type: mime });
 }
 

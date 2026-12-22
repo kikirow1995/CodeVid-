@@ -93,6 +93,12 @@
   background: linear-gradient(90deg, transparent, var(--accent), transparent);
   animation: sh-bar 1.25s var(--ease) infinite;
 }
+.sh-splash__note {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  text-align: center;
+  animation: sh-fade-up var(--dur-3) var(--ease) backwards;
+}
 .sh-splash__slow {
   display: grid;
   justify-items: center;
@@ -729,4 +735,21 @@
   .sh-ios__app--ours {
     animation: none !important;
   }
+}
+
+/* ───────────── Claude account (inside Claude) ───────────── */
+.sh-account {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+.sh-account > :first-child {
+  flex: none;
+  margin-top: 2px;
+}
+.sh-account--warn {
+  color: var(--warn);
 }

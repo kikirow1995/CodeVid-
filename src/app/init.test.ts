@@ -6,6 +6,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../types';
 import type { AppStorage } from '../storage/types';
+import type { AccountStorage } from './account/storage';
+import { FakeDatabase } from './account/fake-db';
 
 const fakes = vi.hoisted(() => ({
   storage: null as unknown,
@@ -46,7 +48,17 @@ afterEach(() => {
   fakes.createStorageCalls = 0;
 });
 
-async function boot(opts: { stored?: Partial<Settings>; url?: string; inClaude?: boolean; seed?: (s: AppStorage) => Promise<void> } = {}) {
+interface BootOptions {
+  stored?: Partial<Settings>;
+  url?: string;
+  inClaude?: boolean;
+  seed?: (s: AppStorage) => Promise<void>;
+  /** Keep work in this account database too; `connect` says when it answers. */
+  account?: FakeDatabase;
+  connect?: (storage: AccountStorage) => void;
+}
+
+async function boot(opts: BootOptions = {}) {
   vi.resetModules();
   const { createMemoryStorage } = await import('../storage/memory');
   const { DEFAULT_SETTINGS } = await import('./defaults');
@@ -54,7 +66,14 @@ async function boot(opts: { stored?: Partial<Settings>; url?: string; inClaude?:
   if (opts.stored) await storage.saveSettings({ ...structuredClone(DEFAULT_SETTINGS), ...opts.stored });
   await opts.seed?.(storage);
   fakes.storage = storage;
-  fakes.inClaude = opts.inClaude ?? false;
+  if (opts.account) {
+    const { createAccountStorage } = await import('./account/storage');
+    const synced = createAccountStorage(storage, { quietMs: 1, maxWaitMs: 5, retryMs: 2 });
+    const connect = opts.connect ?? ((s) => s.account.connect({ db: opts.account!.client().db, userId: 'u_1' }));
+    connect(synced);
+    fakes.storage = synced;
+  }
+  fakes.inClaude = opts.inClaude ?? !!opts.account;
   history.replaceState(null, '', opts.url ?? '/');
   const { actions } = await import('./actions');
   const state = await import('./state');
@@ -140,5 +159,127 @@ describe('actions.init', () => {
     await expect(fresh.actions.init()).resolves.toBeUndefined();
     expect(state.appReady.value).toBe(false);
     expect(state.appError.value).toMatch(/CodeVid couldn't start: .*disk on fire.* Reload the page/);
+  });
+});
+
+describe('with the user\'s Claude account', () => {
+  /** An account in which another device has saved a project and finished the welcome tour. */
+  async function usedAccount(): Promise<FakeDatabase> {
+    const account = new FakeDatabase();
+    const { actions, state } = await boot({ account });
+    await actions.completeOnboarding();
+    await actions.createProject({ kind: 'video', title: 'Made on my phone' });
+    await actions.updateSettings({ run: { effort: 'high' } });
+    await vi.waitFor(() => expect(state.accountStatus.value?.state).toBe('saved'));
+    await vi.waitFor(() => expect(account.paths('projects/')).toHaveLength(1));
+    await vi.waitFor(() => expect(account.dump()).toContain('"effort":"high"'));
+    stopRouter?.();
+    return account;
+  }
+
+  it('a new device starts where the others are, without the welcome tour', async () => {
+    const { state } = await boot({ account: await usedAccount() });
+    expect(state.route.value).toEqual({ name: 'projects' });
+    expect(state.settings.value).toMatchObject({ onboarded: true, run: { effort: 'high' }, connection: { mode: 'claude-app' } });
+    await vi.waitFor(() => expect(state.projectList.value.map((p) => p.title)).toEqual(['Made on my phone']));
+    expect(state.savesToAccount.value).toBe(true);
+    // Memory storage is no reason to worry here.
+    expect(state.toasts.value.map((t) => t.message)).toEqual([]);
+  });
+
+  it('opens a project that is still on its way from the account', async () => {
+    const account = await usedAccount();
+    const id = account.paths('projects/')[0].slice('projects/'.length);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const connect = (s: AccountStorage) => {
+      const { db } = account.client();
+      const doc = (path: string): ReturnType<typeof db.doc> => {
+        const ref = db.doc(path);
+        return {
+          ...ref,
+          collection: (name) => {
+            const all = ref.collection(name);
+            // The project's content takes its time.
+            return { ...all, doc: (key) => (name === 'parts' ? { ...all.doc(key), get: () => held.then(() => all.doc(key).get()) } : all.doc(key)) };
+          },
+        };
+      };
+      s.account.connect({ db: { doc }, userId: 'u_1' });
+    };
+    const { state } = await boot({ account, connect, url: `/#/studio/${id}` });
+    expect(state.route.value).toMatchObject({ name: 'studio', projectId: id });
+    expect(state.accountStatus.value?.incoming).toBe(1);
+    release();
+    await vi.waitFor(() => expect(state.currentProject.value?.title).toBe('Made on my phone'));
+    expect(state.toasts.value.map((t) => t.message)).toEqual([]);
+  });
+
+  it('settings that arrive late end the welcome tour', async () => {
+    const account = await usedAccount();
+    let storage!: AccountStorage;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const booting = boot({ account, connect: (s) => void (storage = s) });
+    await vi.advanceTimersByTimeAsync(1000);
+    const { startupNote } = await import('./state');
+    expect(startupNote.value).toMatch(/Claude account/);
+    await vi.advanceTimersByTimeAsync(20_000);
+    vi.useRealTimers();
+    const { state } = await booting;
+    expect(state.route.value).toEqual({ name: 'onboarding' });
+    expect(state.startupNote.value).toBeNull();
+
+    storage.account.connect({ db: account.client().db, userId: 'u_1' });
+    await vi.waitFor(() => expect(state.route.value).toEqual({ name: 'projects' }));
+    expect(state.settings.value.run.effort).toBe('high');
+  });
+
+  it('asks before the page closes while it has the only copy of something', async () => {
+    const { state } = await boot({ account: await usedAccount() });
+    await vi.waitFor(() => expect(state.accountStatus.value?.state).toBe('saved'));
+    const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(state.storageInfo.value.persistent).toBe(false);
+    expect(asks()).toBe(false);
+    state.accountStatus.value = { state: 'saving', incoming: 0, mediaBytes: 0 };
+    expect(asks()).toBe(true);
+    state.storageInfo.value = { persistent: true };
+    expect(asks()).toBe(false);
+  });
+
+  it('says so when work stays in this tab after all', async () => {
+    const { state } = await boot({ account: new FakeDatabase(), connect: (s) => s.account.stop() });
+    expect(state.savesToAccount.value).toBe(false);
+    expect(state.toasts.value.map((t) => t.message).join(' ')).toMatch(/lives only in this tab/);
+  });
+
+  it('a reset empties the account, and a failed one deletes nothing', async () => {
+    const account = await usedAccount();
+    const { actions, state, storage } = await boot({ account });
+    await vi.waitFor(() => expect(state.projectList.value).toHaveLength(1));
+    const { page } = await import('./activity');
+    const restart = vi.spyOn(page, 'restart').mockImplementation(() => undefined);
+
+    const services = (await import('./container')).getCoreServices();
+    const wipe = vi.spyOn(services.account!, 'wipe').mockRejectedValueOnce({ code: 'unavailable' });
+    await expect(actions.resetApp()).rejects.toThrow(/nothing has been deleted/);
+    expect(restart).not.toHaveBeenCalled();
+    expect(await storage.listProjects()).toHaveLength(1);
+
+    wipe.mockRestore();
+    await actions.resetApp();
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(account.paths()).toEqual(['']);
+    expect(await storage.listProjects().catch(() => [])).toEqual([]);
+  });
+
+  it('a reset on another device clears this one', async () => {
+    const account = await usedAccount();
+    const { state, storage } = await boot({ account });
+    await vi.waitFor(() => expect(state.projectList.value).toHaveLength(1));
+    const { page } = await import('./activity');
+    const restart = vi.spyOn(page, 'restart').mockImplementation(() => undefined);
+    account.apply('data/users/u_1/codevid', { v: 1, epoch: 'another' });
+    await vi.waitFor(() => expect(restart).toHaveBeenCalledTimes(1), { timeout: 4000 });
+    expect(await storage.listProjects().catch(() => [])).toEqual([]);
   });
 });

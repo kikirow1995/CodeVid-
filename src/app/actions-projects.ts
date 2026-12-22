@@ -1,6 +1,7 @@
 /** Project, file, version and asset actions. */
-import type { ID, Project, RunState } from '../types';
-import { formatBytes } from '../ui/kit/format';
+import type { AssetMeta, ID, Project, RunState } from '../types';
+import { formatBytes, pluralize } from '../ui/kit/format';
+import { MEDIA_FILE_MAX, MEDIA_TOTAL_MAX } from './account/limits';
 import type { AppActions } from './actions-types';
 import { assetUrl, revokeAssetUrl, revokeProjectUrls } from './asset-urls';
 import { getCoreServices } from './container';
@@ -19,7 +20,7 @@ import { newProject } from './project-model';
 import { ProjectNotFoundError } from './projects';
 import { errorText } from './redact';
 import { isLiveRun, markInterrupted, cancelMediaFor, cancelProjectWork, runsLiveElsewhere } from './run-registry';
-import { currentProject, projectList, route, runs, settings } from './state';
+import { accountStatus, currentProject, projectList, route, runs, savesToAccount, settings, storageInfo } from './state';
 
 export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 const RATED_KV_KEY = 'ratedRuns';
@@ -91,6 +92,22 @@ export function projectActions(self: AppActions): ProjectActions {
     self.toast(e instanceof PathError ? e.message : `${prefix}: ${errorText(e)}`, 'error');
   };
 
+  /** Inside Claude, files reach the user's other devices as well: say when some can't. */
+  const tellIfKeptHere = (files: readonly Pick<AssetMeta, 'name' | 'size'>[]) => {
+    if (!savesToAccount.peek()) return;
+    const large = files.filter((f) => f.size > MEDIA_FILE_MAX);
+    const room = MEDIA_TOTAL_MAX - (accountStatus.peek()?.mediaBytes ?? 0);
+    if (!large.length && files.reduce((n, f) => n + f.size, 0) <= room) return;
+    const which = large.length ? large : files;
+    const one = which.length === 1;
+    const what = one ? `“${which[0].name}”` : pluralize(which.length, 'file');
+    const kept = storageInfo.peek().persistent ? `${one ? 'stays' : 'stay'} on this device only` : `${one ? 'is' : 'are'} gone when you close CodeVid`;
+    const why = large.length
+      ? `${what} ${one ? 'is' : 'are'} over ${formatBytes(MEDIA_FILE_MAX)}, too large for your Claude account`
+      : `Your Claude account has no room left for ${one ? what : `all of the ${what}`}`;
+    self.toast(`${why}, so ${one ? 'it' : large.length ? 'they' : 'some'} ${kept}.`, 'info', { timeoutMs: 8000 });
+  };
+
   return {
     async createProject(init = {}) {
       const { projects, shortcuts } = getCoreServices();
@@ -122,16 +139,22 @@ export function projectActions(self: AppActions): ProjectActions {
       const work = (async () => {
         let project: Project | undefined;
         let services: ReturnType<typeof getCoreServices>;
+        let onItsWay = false;
         try {
           services = getCoreServices();
           project = await services.projects.load(id);
+          if (!project && services.account) {
+            // After a reload on a device that forgets, it may still be on its way from the account.
+            onItsWay = !(await services.account.arrival(id));
+            project = await services.projects.load(id);
+          }
         } catch (e) {
           fail("Couldn't open the project", e);
           return;
         }
         const { projects, storage } = services;
         if (!project) {
-          self.toast('That project no longer exists.', 'warn');
+          self.toast(onItsWay ? "That project hasn't arrived from your Claude account yet. It appears here when it does." : 'That project no longer exists.', 'warn');
           const r = route.peek();
           if (r.name === 'studio' && r.projectId === id) self.navigate({ name: 'projects' }, { replace: true });
           return;
@@ -284,6 +307,7 @@ export function projectActions(self: AppActions): ProjectActions {
           blob,
         );
         self.haptic('light');
+        tellIfKeptHere([asset]);
         return asset;
       } catch (e) {
         fail(`Couldn't add “${displayName}”`, e);
@@ -400,6 +424,7 @@ export function projectActions(self: AppActions): ProjectActions {
         await projects.add(project);
         const extra = decoded.warnings.length ? ` (${decoded.warnings.length} item${decoded.warnings.length === 1 ? '' : 's'} skipped)` : '';
         self.toast(`Imported “${project.title}”${extra}.`, 'success');
+        tellIfKeptHere(project.assets);
         return project;
       } catch (e) {
         await storage.deleteProject(id).catch(() => undefined);

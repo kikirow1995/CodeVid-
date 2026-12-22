@@ -47,9 +47,12 @@ If a model declines a request for safety reasons, the API may retry it on anothe
 (Settings → Models → **Refusal fallback**).
 
 **Your Claude plan, no key (inside Claude).** Build the artifact version with `npm run build:artifact`, then ask Claude
-to publish the `dist-artifact/` folder as an artifact that may ask Claude (with images) and offer downloads. Opened in
-Claude, it runs on the plan of whoever opens it. There it has:
+to publish the `dist-artifact/` folder as an artifact that may ask Claude (with images), offer downloads, and keep data
+for each person who uses it (the capabilities `sample`, `downloads`, `db` and `user`). Opened in Claude, it runs on the
+plan of whoever opens it, and saves their projects, shortcuts and settings to their Claude account, so the same work is
+there on every device. There it has:
 
+- uploads of up to 4 MB each (45 MB in all) saved along with the projects, while larger ones stay on the device;
 - effort low, medium or high only, shorter tool loops and no cost estimate;
 - no media keys, because artifacts can't reach other services;
 - Auto, which always gets Claude's newest models, while the list to pick from by hand is built in.
@@ -99,6 +102,9 @@ Any static host works too: run `npm run build` and upload `dist/`.
 ## Privacy and security
 
 - Projects, media, settings, keys and shortcuts are stored in the browser on your device. There is no CodeVid server.
+- Inside Claude, your work is also kept in your private area of the artifact's storage, which nobody else can read, the
+  artifact's owner included. It belongs to that artifact: deleting the artifact deletes it, and another copy of the app
+  starts empty.
 - A key is sent only to its own service (or to the relay or base address you set). Keys never go into projects,
   previews, exports or logs.
 - Generated code runs in a sandboxed frame that can't reach the app, your keys, your other projects or Claude. It can
@@ -109,7 +115,8 @@ Any static host works too: run `npm run build` and upload `dist/`.
 
 - Keep CodeVid open while it builds or exports: phones pause apps in the background. It keeps the screen on when it can.
 - Long 1080p exports take a while on older phones; a laptop is faster.
-- Browsers can clear a site's data when a device runs out of space. Save a project file of work you care about.
+- Browsers can clear a site's data when a device runs out of space. Save a project file of work you care about, unless
+  it is saved to your Claude account.
 
 ## Development
 

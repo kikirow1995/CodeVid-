@@ -2,7 +2,7 @@
 import type { LucideIcon } from 'lucide-preact';
 import { Copy, FileDown, Pencil, Play, Trash2 } from 'lucide-preact';
 import { actions } from '../../app/actions';
-import { activeRuns } from '../../app/state';
+import { activeRuns, savesToAccount } from '../../app/state';
 import type { ProjectSummary } from '../../types';
 import { confirmDialog, cx, formatRelative, openSheet, pluralize, promptDialog } from '../kit';
 import { attempt, tick } from '../shell/guard';
@@ -91,7 +91,7 @@ async function remove(p: ProjectSummary) {
   const running = activeRuns.value.filter((r) => r.projectId === p.id);
   const ok = await confirmDialog({
     title: `Delete "${p.title || 'Untitled project'}"?`,
-    message: `${running.length ? 'Its build will be stopped. ' : ''}The project, its files and generated media are removed from this device. This can't be undone.`,
+    message: `${running.length ? 'Its build will be stopped. ' : ''}The project, its files and generated media are removed from ${savesToAccount.peek() ? 'your Claude account and all your devices' : 'this device'}. This can't be undone.`,
     confirmLabel: 'Delete',
     danger: true,
   });

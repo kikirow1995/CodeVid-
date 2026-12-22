@@ -14,7 +14,7 @@
  *   because that window also deleted the asset's bytes.
  * - every other field: this window's value when it changed it, otherwise the remote one.
  */
-import type { ID, Project } from '../types';
+import type { ID, Project, ProjectFile } from '../types';
 
 export interface MergeLimits {
   messages: number;
@@ -80,4 +80,43 @@ export function mergeProject(base: Project, local: Project, remote: Project, lim
   out.versions = mergeLists(base.versions, local.versions, remote.versions, { byTime: true }).slice(-limits.versions);
   out.updatedAt = Math.max(local.updatedAt, remote.updatedAt);
   return out;
+}
+
+/**
+ * Merge this device's copy with the one in the user's account when both changed. The two share no
+ * objects, so what changed here is found by comparing with `base`, the copy both started from.
+ * Without one (the app was closed in between), entries tell by their own times and ids: the file
+ * changed last wins, and an entry found on one side only is kept, since nothing says it was deleted.
+ */
+export function mergeCopies(local: Project, remote: Project, base: Project | undefined, limits: MergeLimits): Project {
+  const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+  // mergeProject tells by identity: an entry not changed here must be `local`'s own object in `was`.
+  const files: Record<string, ProjectFile> = {};
+  for (const [path, file] of Object.entries((base ?? remote).files)) {
+    const mine = own(local.files, path);
+    if (base) files[path] = mine && mine.content === file.content ? mine : file;
+    else if (mine && file.updatedAt >= mine.updatedAt) files[path] = mine;
+  }
+  const list = <T extends { id: ID }>(mine: readonly T[], theirs: readonly T[], before: readonly T[] | undefined): T[] => {
+    const byId = new Map(mine.map((x) => [x.id, x]));
+    if (!before) return remote.updatedAt >= local.updatedAt ? theirs.flatMap((x) => byId.get(x.id) ?? []) : [];
+    return before.map((x) => {
+      const now = byId.get(x.id);
+      return now && same(now, x) ? now : x;
+    });
+  };
+  const was: Record<string, unknown> = {
+    files,
+    assets: list(local.assets, remote.assets, base?.assets),
+    messages: list(local.messages, remote.messages, base?.messages),
+    versions: list(local.versions, remote.versions, base?.versions),
+  };
+  const mine = local as unknown as Record<string, unknown>;
+  const before = base as unknown as Record<string, unknown> | undefined;
+  for (const key of new Set([...Object.keys(local), ...Object.keys(base ?? {})])) {
+    if (COLLECTIONS.has(key)) continue;
+    const untouched = before ? same(mine[key], before[key]) : remote.updatedAt >= local.updatedAt;
+    was[key] = untouched ? mine[key] : before?.[key];
+  }
+  return mergeProject(was as unknown as Project, local, remote, limits);
 }

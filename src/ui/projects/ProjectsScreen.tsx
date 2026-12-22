@@ -3,9 +3,10 @@ import { computed, signal } from '@preact/signals';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { FileUp, FolderOpen, Search, X } from 'lucide-preact';
 import { actions } from '../../app/actions';
-import { activeRuns, projectList } from '../../app/state';
+import { accountStatus, activeRuns, projectList, savesToAccount } from '../../app/state';
 import type { ProjectSummary } from '../../types';
 import { Button, IconButton, Select } from '../kit';
+import { AccountNotice } from '../shell/account';
 import { BrandMark, Wordmark } from '../shell/Brand';
 import { attempt, tick } from '../shell/guard';
 import { openStudio } from '../shell/navigation';
@@ -50,6 +51,7 @@ export function ProjectsScreen() {
           </h2>
           <ExamplePrompts variant="rail" />
         </section>
+        <AccountNotice />
         <Library />
       </main>
     </div>
@@ -130,7 +132,7 @@ function Library() {
   }, [fresh]);
 
   if (list.length === 0) {
-    if (!settled) return <LibrarySkeleton cols={cols} />;
+    if (!settled || accountStatus.value?.incoming) return <LibrarySkeleton cols={cols} />;
     return (
       <section class="pj-library" aria-label="Your projects">
         <div class="pj-empty">
@@ -140,7 +142,7 @@ function Library() {
             <span />
           </div>
           <h2 class="pj-empty__title">Your studio is ready</h2>
-          <p class="pj-empty__text">Describe something above or tap an idea. Everything you make is saved on this device.</p>
+          <p class="pj-empty__text">Describe something above or tap an idea. Everything you make is saved {savesToAccount.value ? 'to your Claude account' : 'on this device'}.</p>
         </div>
       </section>
     );
