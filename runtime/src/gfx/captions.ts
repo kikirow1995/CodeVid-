@@ -24,7 +24,7 @@ export interface CaptionPage {
   segs?: { line: number; x: number; text: string; word: number }[];
 }
 
-/** Split laid-out lines into per-word segments (with their trailing spaces). */
+/** Split laid-out lines into per-word segments. */
 function segments(l: TextLayout, engine: TextEngine): { line: number; x: number; text: string; word: number }[] {
   const g = engine.glyphs(l);
   const out: { line: number; x: number; text: string; word: number }[] = [];
@@ -35,8 +35,9 @@ function segments(l: TextLayout, engine: TextEngine): { line: number; x: number;
       const w = g.word[j];
       let k = j + 1;
       while (k < b && g.word[k] === w) k++;
+      while (j < k - 1 && g.space[j]) j++;
       let text = '';
-      for (let q = j; q < k; q++) text += g.chars[q];
+      for (let q = j; q < k; q++) if (!g.space[q]) text += g.chars[q];
       out.push({ line: i, x: g.x[j], text, word: w });
       j = k;
     }
@@ -260,6 +261,7 @@ export class Captions implements CaptionsApi {
         ctx.fill();
       }
       ctx.font = l.font;
+      ctx.direction = l.direction;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
       if (NATIVE_LETTER_SPACING) (ctx as unknown as { letterSpacing: string }).letterSpacing = `${l.spacing}px`;

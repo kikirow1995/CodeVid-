@@ -21,6 +21,9 @@ export interface NoiseInternal extends NoiseApi {
 export function createNoise(initialSeed: number): NoiseInternal {
   const perm = new Uint8Array(512);
   const permMod12 = new Uint8Array(512);
+  // A point (x, y, z) in and its noise out. JavaScript engines wrap every fraction that is passed to
+  // or returned from a large function in an object; per particle and frame that is a lot of garbage.
+  const io = new Float64Array(4);
   let cellSeed = 0;
 
   function seed(n: number): void {
@@ -41,7 +44,16 @@ export function createNoise(initialSeed: number): NoiseInternal {
     cellSeed = rng.u32() | 0;
   }
 
-  function simplex2(xin: number, yin: number): number {
+  function simplex2(x: number, y: number): number {
+    io[0] = x;
+    io[1] = y;
+    sample2();
+    return io[3];
+  }
+
+  function sample2(): void {
+    const xin = io[0];
+    const yin = io[1];
     const s = (xin + yin) * F2;
     const i = Math.floor(xin + s);
     const j = Math.floor(yin + s);
@@ -75,10 +87,21 @@ export function createNoise(initialSeed: number): NoiseInternal {
       t2 *= t2;
       n += t2 * t2 * (GRAD3[g] * x2 + GRAD3[g + 1] * y2);
     }
-    return 70 * n;
+    io[3] = 70 * n;
   }
 
-  function simplex3(xin: number, yin: number, zin: number): number {
+  function simplex3(x: number, y: number, z: number): number {
+    io[0] = x;
+    io[1] = y;
+    io[2] = z;
+    sample3();
+    return io[3];
+  }
+
+  function sample3(): void {
+    const xin = io[0];
+    const yin = io[1];
+    const zin = io[2];
     const s = (xin + yin + zin) * F3;
     const i = Math.floor(xin + s);
     const j = Math.floor(yin + s);
@@ -133,7 +156,7 @@ export function createNoise(initialSeed: number): NoiseInternal {
       t3 *= t3;
       n += t3 * t3 * (GRAD3[g] * x3 + GRAD3[g + 1] * y3 + GRAD3[g + 2] * z3);
     }
-    return 32 * n;
+    io[3] = 32 * n;
   }
 
   const octaveCount = (o: number | undefined) => Math.max(1, Math.min(12, Math.round(o ?? 4) || 4));

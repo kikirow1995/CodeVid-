@@ -2,11 +2,13 @@ import type { TextStyle } from '../../api';
 import type { Gfx } from '../context';
 import { Lru } from '../util/lru';
 import { num } from '../util/num';
+import { isJoined, isRtl, visualLefts } from './text-direction';
 
 /**
  * Text layout: CSS font strings, wrapping (words, long-word breaking, CJK), letter spacing,
- * font metrics and per-glyph positions (kerning-aware, from prefix measurements). Everything is
- * cached and re-measured when web fonts finish loading (Gfx.fontEpoch).
+ * font metrics and per-glyph positions (kerning-aware, from prefix measurements; whole words
+ * where letters join or run from right to left). Everything is cached and re-measured when web
+ * fonts finish loading (Gfx.fontEpoch).
  */
 
 export interface TextLayout {
@@ -23,7 +25,10 @@ export interface TextLayout {
   readonly descent: number;
   /** Cap height (for visually centering pivots). */
   readonly cap: number;
+  /** Letter spacing (0 where letters join). */
   readonly spacing: number;
+  /** What to draw its lines with (ctx.direction). */
+  readonly direction: 'ltr' | 'rtl';
   /** Per-glyph data, computed on first request. */
   glyphs?: GlyphLayout;
 }
@@ -231,12 +236,13 @@ export class TextEngine {
     const key = `${font}\u0001${p.lineHeight}\u0001${p.spacing}\u0001${p.maxWidth}\u0001${text}`;
     const hit = this.layouts.get(key);
     if (hit) return hit;
+    const spacing = isJoined(text) ? 0 : p.spacing;
     const lines: string[] = [];
     for (const para of text.replace(/\r\n?/g, '\n').split('\n')) {
-      if (p.maxWidth > 0) this.wrapInto(lines, para, font, p.maxWidth, p.spacing);
+      if (p.maxWidth > 0) this.wrapInto(lines, para, font, p.maxWidth, spacing);
       else lines.push(para);
     }
-    const widths = lines.map((l) => this.spacedWidth(font, l, p.spacing));
+    const widths = lines.map((l) => this.spacedWidth(font, l, spacing));
     const m = this.metrics(font, p.size);
     const advance = p.size * p.lineHeight;
     const out: TextLayout = {
@@ -250,7 +256,8 @@ export class TextEngine {
       ascent: m.ascent,
       descent: m.descent,
       cap: m.cap,
-      spacing: p.spacing,
+      spacing,
+      direction: isRtl(text) ? 'rtl' : 'ltr',
     };
     return this.layouts.set(key, out);
   }
@@ -325,7 +332,7 @@ export class TextEngine {
     if (line || !out.length) flush();
   }
 
-  /** Per-glyph positions for a layout (cached on it). */
+  /** Per-glyph positions for a layout (cached on it). In lines with joined letters a glyph is a whole word. */
   glyphs(layout: TextLayout): GlyphLayout {
     if (layout.glyphs) return layout.glyphs;
     const chars: string[] = [];
@@ -341,7 +348,11 @@ export class TextEngine {
     const ctx = this.gfx.measureCtx();
     if (ctx) ctx.font = layout.font;
     for (let li = 0; li < layout.lines.length; li++) {
-      const gs = graphemes(layout.lines[li]);
+      const line = layout.lines[li];
+      const joined = isJoined(line);
+      const gs = joined ? (line.match(/\s+|\S+/g) ?? []) : graphemes(line);
+      const widths = joined ? gs.map((s) => this.width(layout.font, s)) : [];
+      const lefts = visualLefts(joined ? gs : [], widths, layout.direction === 'rtl');
       lineStart.push(chars.length);
       let prefix = '';
       let prevW = 0;
@@ -352,15 +363,20 @@ export class TextEngine {
           if (chars.length) word++;
           inWord = true;
         } else if (isSpace) inWord = false;
-        prefix += ch;
-        // prefix widths keep kerning between neighbours (not cached: one-off per layout)
-        const wNow = ctx ? ctx.measureText(prefix).width : this.width(layout.font, prefix);
         chars.push(ch);
         lineIdx.push(li);
         wordIdx.push(word);
+        sp.push(isSpace ? 1 : 0);
+        if (joined) {
+          xs.push(lefts[i]);
+          ws.push(widths[i]);
+          continue;
+        }
+        prefix += ch;
+        // prefix widths keep kerning between neighbours (not cached: one-off per layout)
+        const wNow = ctx ? ctx.measureText(prefix).width : this.width(layout.font, prefix);
         xs.push(prevW + layout.spacing * i);
         ws.push(Math.max(0, wNow - prevW));
-        sp.push(isSpace ? 1 : 0);
         prevW = wNow;
       }
       lineEnd.push(chars.length);

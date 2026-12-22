@@ -1,4 +1,5 @@
 import type { TextEffect } from '../../api';
+import { isJoined } from '../draw/text-direction';
 import { inCubic, inOutSine, inQuad, outBack, outBounce, outCubic, outElastic, outExpo, outQuart } from '../util/ease';
 import { clamp01 } from '../util/num';
 import { hash3 } from '../util/rng';
@@ -271,7 +272,7 @@ export function exitMotion(effect: TextEffect, q: number, gi: number, env: FxEnv
 const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&*+=?@$';
 const LOWER = 'abcdefghijklmnopqrstuvwxyz0123456789#%&*+=?@$';
 export function scrambleChar(orig: string, gi: number, t: number, seed: number): string {
-  if (orig === ' ' || orig.trim() === '') return orig;
+  if (orig === ' ' || orig.trim() === '' || isJoined(orig)) return orig;
   const set = orig.toLowerCase() === orig && orig.toUpperCase() !== orig ? LOWER : UPPER;
   const bucket = Math.floor(t * 18);
   return set[Math.floor(hash3(seed + 313, gi, bucket) * set.length) % set.length];

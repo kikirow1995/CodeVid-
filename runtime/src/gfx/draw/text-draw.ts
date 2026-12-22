@@ -88,6 +88,7 @@ export function drawTextBlock(
   try {
     if (alpha < 1) ctx.globalAlpha *= alpha;
     ctx.font = l.font;
+    ctx.direction = l.direction;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     if (l.spacing && NATIVE_LETTER_SPACING) setLetterSpacing(ctx, l.spacing);

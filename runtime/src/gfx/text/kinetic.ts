@@ -527,6 +527,7 @@ export class KineticTextNode extends BaseNode implements KineticText {
     ctx.save();
     try {
       ctx.font = l.font;
+      ctx.direction = l.direction;
       ctx.textBaseline = 'alphabetic';
       if (NATIVE_LETTER_SPACING) (ctx as unknown as { letterSpacing: string }).letterSpacing = perGlyph || !l.spacing ? '0px' : `${l.spacing}px`;
       ctx.textAlign = perGlyph ? 'center' : 'left';
@@ -993,14 +994,15 @@ export class KineticTextNode extends BaseNode implements KineticText {
       }
       if (vis) last = j;
     }
+    const rtl = l.direction === 'rtl';
+    const size = l.size;
+    const w = Math.max(2 / (Math.abs(m0.a) || 1), size * 0.06);
     let li = 0;
     let x: number;
     if (last >= 0) {
       li = g.line[last];
-      x = this.lineX[li] + g.x[last] + g.w[last] + Math.max(0, l.spacing) * 0.5 + l.size * 0.05;
-    } else x = this.lineX[0];
-    const size = l.size;
-    const w = Math.max(2 / (Math.abs(m0.a) || 1), size * 0.06);
+      x = this.lineX[li] + g.x[last] + (rtl ? -l.size * 0.05 - w : g.w[last] + Math.max(0, l.spacing) * 0.5 + l.size * 0.05);
+    } else x = this.lineX[0] + (rtl ? l.widths[0] : 0);
     const y = this.lineY[li] - l.cap * 1.12;
     ctx.setTransform(m0.a, m0.b, m0.c, m0.d, m0.e, m0.f);
     ctx.globalAlpha = baseAlpha;
