@@ -81,13 +81,6 @@ export function buildStartRunInput(prompt: string, attachments: readonly ID[], o
   return input;
 }
 
-/** Effort levels to offer for a model choice ('auto' → every level the catalogue knows). */
-export function effortsFor(model: 'auto' | string, models: readonly ModelInfo[], all: readonly EffortLevel[]): EffortLevel[] {
-  if (model === 'auto') return [...all];
-  const m = models.find((x) => x.id === model);
-  return m ? [...m.efforts] : [...all];
-}
-
 /** Keep the effort valid when the model changes. */
 export function clampEffortChoice(effort: 'auto' | EffortLevel, available: readonly EffortLevel[]): 'auto' | EffortLevel {
   if (effort === 'auto') return effort;

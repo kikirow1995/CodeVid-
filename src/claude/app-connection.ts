@@ -101,7 +101,8 @@ export class ClaudeAppConnection implements ClaudeConnection {
   }
 
   async listModels(): Promise<ModelInfo[]> {
-    return [...APP_TIER_MODELS, ...KNOWN_MODELS].map((m) => ({ ...m, efforts: [...m.efforts] }));
+    // Only the effort levels the runtime takes, so nothing else is offered.
+    return [...APP_TIER_MODELS, ...KNOWN_MODELS].map((m) => ({ ...m, efforts: m.efforts.filter((e) => this.#caps.efforts.includes(e)) }));
   }
 
   async runAgent(spec: AgentRunSpec): Promise<AgentResult> {

@@ -1,9 +1,9 @@
 /** Models & agents: model (Auto or a listed model), effort, team size, premium and refusal fallback. */
 import { ChevronRight, Cpu, RefreshCw, TriangleAlert, Users } from 'lucide-preact';
-import { clampEffort } from '../../../claude';
+import { clampEffort, effortChoices } from '../../../claude';
 import { actions } from '../../../app/actions';
 import { activeModels, connectionState, models, modelsState, online, settings } from '../../../app/state';
-import { EFFORT_LEVELS, type EffortLevel, type ModelInfo } from '../../../types';
+import type { EffortLevel, ModelInfo } from '../../../types';
 import { Badge, Button, Chip, ChipRow, cx, formatRelative, openSheet, Slider } from '../../kit';
 import { attempt, tick } from '../../shell/guard';
 import { agentsExplanation, EFFORT_HINTS } from '../catalog';
@@ -152,27 +152,29 @@ function SourceRow() {
   const ms = modelsState.value;
   const conn = connectionState.value;
   const s = settings.value;
-  const canRefresh = s.connection.mode === 'api' && !!s.connection.apiKey && online.value && conn.status !== 'missing';
+  const canRefresh = !!s.connection.apiKey && online.value && conn.status !== 'missing';
   const loading = ms.status === 'loading';
   let text: string;
   if (ms.source === 'api') text = ms.fetchedAt ? `Live list from Anthropic · updated ${formatRelative(ms.fetchedAt)}` : 'Live list from Anthropic';
-  else if (s.connection.mode === 'claude-app') text = "Built-in list (the Claude app doesn't share its model list)";
+  else if (s.connection.mode === 'claude-app') text = "Auto always gets Claude's newest models. The ones to pick by hand come from a built-in list.";
   else if (!s.connection.apiKey) text = 'Built-in list · add an API key to see every model on your account';
   else text = 'Built-in list';
 
   return (
     <>
       <Row label={<span class="st-source">{text}</span>}>
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={RefreshCw}
-          loading={loading}
-          disabled={!canRefresh}
-          onClick={() => void attempt(() => actions.refreshModels(true), "Couldn't refresh the model list")}
-        >
-          Refresh
-        </Button>
+        {s.connection.mode === 'api' && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={RefreshCw}
+            loading={loading}
+            disabled={!canRefresh}
+            onClick={() => void attempt(() => actions.refreshModels(true), "Couldn't refresh the model list")}
+          >
+            Refresh
+          </Button>
+        )}
       </Row>
       {ms.status === 'error' && ms.error && (
         <div class="st-row st-row--status">
@@ -190,7 +192,7 @@ function SourceRow() {
 function EffortRow() {
   const run = settings.value.run;
   const model = run.model === 'auto' ? undefined : findModel(models.value, run.model);
-  const levels: readonly EffortLevel[] = model ? model.efforts : EFFORT_LEVELS;
+  const levels = effortChoices(models.value, run.model);
   const unsupported = !!model && model.efforts.length === 0;
   const effective = run.effort !== 'auto' && model ? clampEffort(model, run.effort) : undefined;
   const hint = EFFORT_HINTS[run.effort]?.hint ?? '';

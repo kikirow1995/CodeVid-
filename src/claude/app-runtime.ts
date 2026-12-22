@@ -66,9 +66,14 @@ export const USE_TIMEOUT_MS = 20_000;
 
 function unavailable(
   message = "Claude isn't available here.",
-  hint = 'Open CodeVid inside the Claude app to use your Claude account, or switch to API key mode in Settings.',
+  hint = 'Open CodeVid inside the Claude app to use your Claude account, or in your browser to use an API key.',
 ): ClaudeError {
   return new ClaudeError('unavailable', message, hint);
+}
+
+/** The viewer said no. Claude doesn't ask again until the app is opened anew. */
+function notAllowed(): ClaudeError {
+  return new ClaudeError('not_granted', "CodeVid isn't allowed to use Claude.", 'Close it, open it again, and choose Allow when Claude asks.');
 }
 
 class Timeout extends Error {}
@@ -156,7 +161,7 @@ export function sampleError(err: unknown): ClaudeError {
     case 'cancelled':
       return cancelledError();
     case 'not_granted':
-      return new ClaudeError('not_granted', "CodeVid isn't allowed to use Claude.", 'Allow access when Claude asks, then try again.');
+      return notAllowed();
     // CodeVid is running inside Claude here: these say what Claude allows, not where to open it.
     case 'sampling_disabled':
     case 'not_declared':
@@ -189,6 +194,8 @@ export function sampleError(err: unknown): ClaudeError {
     case 'invalid_json':
       return new ClaudeError('unknown', "Claude's answer wasn't valid JSON.", 'Try again.');
     default:
+      // On phones, closing Claude's permission question comes back as an upstream_error saying this.
+      if (/access isn.t confirmed/i.test(String((err as { message?: unknown } | null)?.message ?? ''))) return notAllowed();
       return new ClaudeError('unknown', 'Claude had a temporary problem.', 'Try again in a moment.');
   }
 }

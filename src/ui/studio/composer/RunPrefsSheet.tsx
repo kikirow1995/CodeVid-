@@ -1,9 +1,9 @@
 /** Per-run settings: kind, style, aspect, duration, model, effort, agents, premium — with "Save as default". */
 import { useState } from 'preact/hooks';
 import type { EffortLevel, ModelInfo } from '../../../types';
-import { EFFORT_LEVELS } from '../../../types';
+import { effortChoices } from '../../../claude';
 import { Button, Chip, ChipRow, Field, Segmented, Select, Slider, Toggle, cx, formatDuration } from '../../kit';
-import { clampEffortChoice, effortsFor, type RunConfig } from '../lib/run-config';
+import { clampEffortChoice, type RunConfig } from '../lib/run-config';
 import { effortLabel, shortModelName } from '../lib/run-format';
 import { ASPECT_OPTIONS, KIND_OPTIONS, STYLE_OPTIONS, hasDuration } from './options';
 import './composer.css';
@@ -27,11 +27,11 @@ const SHORT_EFFORT: Record<EffortLevel, string> = { low: 'Low', medium: 'Med', h
 export function RunPrefsSheet({ initial, baseline, models, onDone }: Props) {
   const [c, setC] = useState<RunConfig>(initial);
   const set = <K extends keyof RunConfig>(k: K, v: RunConfig[K]) => setC((prev) => ({ ...prev, [k]: v }));
-  const efforts = effortsFor(c.model, models, EFFORT_LEVELS);
+  const efforts = effortChoices(models, c.model);
   const changed = JSON.stringify(c) !== JSON.stringify(baseline);
 
   const setModel = (model: string) => {
-    const next = effortsFor(model, models, EFFORT_LEVELS);
+    const next = effortChoices(models, model);
     setC((prev) => ({ ...prev, model, effort: clampEffortChoice(prev.effort, next) }));
   };
 

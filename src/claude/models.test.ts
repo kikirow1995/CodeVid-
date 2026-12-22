@@ -3,7 +3,7 @@ import type { ModelInfo } from '../types';
 import { KNOWN_MODELS, modelInfoFor, pricingFor, supportsServerFallback } from './catalogue';
 import { parseModelId } from './model-id';
 import { mapApiModel, type ApiModelRecord } from './model-map';
-import { clampEffort, estimateCostUsd, isLongPrompt, latestModel, pickModelForTier, resolveModel, sortModels } from './model-select';
+import { clampEffort, effortChoices, estimateCostUsd, isLongPrompt, latestModel, pickModelForTier, resolveModel, sortModels } from './model-select';
 
 function model(id: string, extra: Partial<ModelInfo> = {}): ModelInfo {
   return { ...modelInfoFor(id), source: 'api', ...extra };
@@ -225,6 +225,14 @@ describe('clampEffort', () => {
   it('steps up only when nothing lower exists', () => expect(clampEffort(highOnly, 'low')).toBe('high'));
   it('omits effort for models without it', () => expect(clampEffort(haiku45, 'high')).toBeUndefined());
   it('passes through for unknown models', () => expect(clampEffort(undefined, 'max')).toBe('max'));
+});
+
+describe('effortChoices', () => {
+  const list = [model('claude-opus-4-6', { efforts: ['low', 'medium', 'high', 'max'] }), model('claude-x-1', { efforts: ['high'] })];
+
+  it("offers a model's own levels", () => expect(effortChoices(list, 'claude-x-1')).toEqual(['high']));
+  it('offers for Auto what some listed model takes, in order', () => expect(effortChoices(list, 'auto')).toEqual(['low', 'medium', 'high', 'max']));
+  it('offers everything while no model is listed', () => expect(effortChoices([], 'auto')).toEqual(['low', 'medium', 'high', 'xhigh', 'max']));
 });
 
 describe('estimateCostUsd', () => {

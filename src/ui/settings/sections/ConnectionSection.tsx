@@ -6,7 +6,7 @@ import { Badge, Button } from '../../kit';
 import { attempt } from '../../shell/guard';
 import { connectionKeyStatus } from '../connection-status';
 import { EndpointField, Group, Note, Panel, Row } from '../parts';
-import { ANTHROPIC_KEY_URL, looksLikeAnthropicKey } from '../providers-catalog';
+import { ANTHROPIC_KEY_URL, API_CREDITS_URL, looksLikeAnthropicKey } from '../providers-catalog';
 import { SecretField, StatusLine } from '../SecretField';
 import { SharedOriginNote } from '../SharedOriginNote';
 
@@ -43,7 +43,7 @@ export function ConnectionSection() {
       <Panel>{inClaude ? <ClaudeAccount /> : <ApiKey />}</Panel>
       {!inClaude && <SharedOriginNote />}
       <Note icon={inClaude ? KeyRound : Sparkles}>
-        {inClaude ? 'To use an API key instead, open CodeVid in your browser.' : 'Opened inside the Claude app, CodeVid runs on your Claude account instead of a key.'}
+        {inClaude ? 'To use an API key instead, open CodeVid in your browser.' : 'CodeVid also has a version that opens inside the Claude app and runs on your Claude account, without a key.'}
       </Note>
       {!inClaude && (
         <details class="st-advanced">
@@ -114,7 +114,13 @@ function ApiKey() {
           </li>
           <li>
             <KeyRound size={16} aria-hidden="true" />
-            <span>API usage is billed per token by Anthropic, separately from any Claude subscription.</span>
+            <span>
+              API usage is billed per token. Claude Max, Ultra and Team plans include{' '}
+              <a class="st-link" href={API_CREDITS_URL} target="_blank" rel="noopener noreferrer">
+                monthly API credits
+              </a>{' '}
+              you can claim on claude.ai.
+            </span>
           </li>
         </ul>
         <a class="st-link" href={ANTHROPIC_KEY_URL} target="_blank" rel="noopener noreferrer">

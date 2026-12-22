@@ -99,6 +99,14 @@ export function clampEffort(model: ModelInfo | undefined, effort: EffortLevel): 
   return undefined;
 }
 
+/** Effort levels to offer for a model; for "auto" (or an unlisted model) every level some listed model takes. */
+export function effortChoices(models: readonly ModelInfo[], modelId: string): EffortLevel[] {
+  const model = models.find((m) => m.id === modelId);
+  if (model) return [...model.efforts];
+  const offered = EFFORT_LEVELS.filter((level) => models.some((m) => m.efforts.includes(level)));
+  return offered.length ? offered : [...EFFORT_LEVELS];
+}
+
 /**
  * The usage of ONE request had a prompt long enough for the model's long-prompt rate card
  * (Claude Haiku 5.5 above 100K tokens).

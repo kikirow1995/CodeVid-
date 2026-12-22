@@ -8,7 +8,7 @@ import { aspectValue, extrapolateTime, fitPlayer, formatClock, isPortraitAspect 
 import { checkJsSyntax, countLines, errorsForFile, fileStats, sortPaths, starterContent, validateNewPath } from './code-utils';
 import { suggestAssetName, uniqueName, usageSnippet, validateAssetName, assetMetaLine, assetUsages, guessCapability, sourceLabel, sortAssets } from './asset-utils';
 import { changeLabel, diffFiles, runHeadline, versionRows } from './history-utils';
-import { buildStartRunInput, clampEffortChoice, diffOverrides, effortsFor, resolveRunConfig, summarizeRunConfig } from './run-config';
+import { buildStartRunInput, clampEffortChoice, diffOverrides, resolveRunConfig, summarizeRunConfig } from './run-config';
 
 const msg = (id: string, role: ChatMessage['role'], createdAt: number, runId?: string): ChatMessage => ({ id, role, text: id, createdAt, runId });
 
@@ -265,10 +265,7 @@ describe('run config', () => {
     expect(buildStartRunInput('  hi ', ['a1'], o)).toEqual({ prompt: 'hi', attachments: ['a1'], aspect: '1:1', prefs: { effort: 'high' } });
     expect(buildStartRunInput('x', [], null)).toEqual({ prompt: 'x' });
   });
-  it('offers the efforts of the chosen model', () => {
-    const models = [{ id: 'm', efforts: ['low', 'high'] }] as never;
-    expect(effortsFor('m', models, ['low', 'medium', 'high'])).toEqual(['low', 'high']);
-    expect(effortsFor('auto', models, ['low', 'medium'])).toEqual(['low', 'medium']);
+  it('keeps the effort only while the chosen model takes it', () => {
     expect(clampEffortChoice('medium', ['low', 'high'])).toBe('auto');
     expect(clampEffortChoice('high', ['low', 'high'])).toBe('high');
   });

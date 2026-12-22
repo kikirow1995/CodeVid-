@@ -8,7 +8,7 @@ import { fitSchema, foldSystem } from './app-turns';
 import { KNOWN_MODELS } from './catalogue';
 import { isClaudeError } from './errors';
 import { detectClaudeApp } from './index';
-import { pickModelForTier } from './model-select';
+import { effortChoices, pickModelForTier } from './model-select';
 
 type SampleImpl = (input: SampleTurn[], options: SampleOptions) => Promise<SampleResult>;
 
@@ -411,11 +411,18 @@ describe('ClaudeAppConnection.testConnection', () => {
     expect(sample.mock.calls[0][1]).toMatchObject({ modelTier: 'quick', effort: 'low', cache: false });
   });
 
-  it('says so when the viewer refuses', async () => {
-    const { runtime } = fakeRuntime(async () => Promise.reject({ code: 'not_granted', message: 'declined' }));
-    const r = await new ClaudeAppConnection({ runtime }).testConnection({ ask: true });
-    expect(r.ok).toBe(false);
-    expect(r.message).toMatch(/isn't allowed to use Claude.*Allow access/);
+  it('says how to be asked again when the viewer declines or closes the question', async () => {
+    const refusals = [
+      { code: 'not_granted', message: 'the viewer has not allowed Claude access for this artifact' },
+      { code: 'upstream_error', message: "Claude access isn't confirmed for this artifact right now" }, // closed, on a phone
+    ];
+    for (const refusal of refusals) {
+      const { runtime } = fakeRuntime(async () => Promise.reject(refusal));
+      const r = await new ClaudeAppConnection({ runtime }).testConnection({ ask: true });
+      expect(r).toMatchObject({ ok: false, message: "CodeVid isn't allowed to use Claude. Close it, open it again, and choose Allow when Claude asks." });
+    }
+    const { runtime } = fakeRuntime(async () => Promise.reject({ code: 'upstream_error', message: 'overloaded' }));
+    await expect(new ClaudeAppConnection({ runtime }).testConnection({ ask: true })).resolves.toMatchObject({ message: expect.stringMatching(/temporary problem/) });
   });
 });
 
@@ -460,6 +467,9 @@ describe('ClaudeAppConnection runtime loading', () => {
     expect(models.filter((m) => !m.newestOfTier).map((m) => m.id)).toEqual(KNOWN_MODELS.map((m) => m.id));
     expect((['max', 'balanced', 'fast'] as const).map((tier) => pickModelForTier(models, tier)?.id)).toEqual(['claude-app:complex', 'claude-app:default', 'claude-app:quick']);
     expect(models.every((m) => m.source === 'known')).toBe(true);
+    // The runtime takes no effort above high.
+    expect(effortChoices(models, 'auto')).toEqual(['low', 'medium', 'high']);
+    expect(effortChoices(models, 'claude-opus-5-6')).toEqual(['low', 'medium', 'high']);
   });
 });
 

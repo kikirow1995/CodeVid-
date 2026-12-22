@@ -18,7 +18,7 @@ export function FinishStep() {
     ? s.connection.mode === 'claude-app'
       ? 'Using your Claude account'
       : `Connected with your API key${modelCount ? ` · ${pluralize(modelCount, 'model')}` : ''}`
-    : 'Not connected yet. Add a key in Settings to start building.';
+    : (inClaude && connectionState.value.message) || 'Not connected yet. Add a key in Settings to start building.';
 
   return (
     <div class="ob-step ob-finish">
