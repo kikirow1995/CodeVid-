@@ -676,6 +676,11 @@ describe('media & exports', () => {
     expect(job.result?.filename).toBe('untitled-project.mp4');
     expect(toasts.value.at(-1)?.action).toBeDefined();
 
+    preview.record.mockResolvedValueOnce({ blob: new Blob(['v'], { type: 'video/quicktime' }), mime: 'video/quicktime', duration: 1, width: 2, height: 2, audio: 'included', speechMissing: true });
+    await actions.exportVideo(p.id, {});
+    expect(exportJobs.value.at(-1)?.result?.filename).toBe('untitled-project.mov');
+    expect(toasts.value.at(-1)).toMatchObject({ kind: 'warn', message: expect.stringContaining('without the narration') });
+
     preview.record.mockImplementationOnce(
       (_project, opts: { signal: AbortSignal }) =>
         new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))),

@@ -6,11 +6,11 @@
  */
 import { containerOfMime, defaultVideoBitrate, type ExportBundleExt } from '../export/shared';
 import type { Kernel } from '../kernel';
-import type { FlowContext, RecordOutcome } from './flow';
+import type { FlowContext, RecordOutcome, SoundOutcome } from './flow';
 import { tapAudio } from './audio-tap';
 import { baseMime, pickRecorderMime } from './mime';
 import { DOM_ONLY_MESSAGE, MirrorCanvas, prepareTarget, type CaptureTarget } from './source';
-import { RecordError, audioApi, errorMessage, withTimeout } from './util';
+import { RecordError, audioApi, errorMessage, speechMissing, withTimeout } from './util';
 
 export interface RealtimeOptions {
   /** Record mode: render the stage at the export height and play from the current (t = 0) frame. */
@@ -74,18 +74,21 @@ interface Owned {
   disposers: (() => void)[];
 }
 
-/** Adds a continuous tap of the CV.audio mix (see audio-tap.ts); the module's own nodes stay untouched. */
-function attachAudio(ctx: FlowContext, stream: MediaStream, owned: Owned): void {
+/**
+ * Adds a continuous tap of the CV.audio mix (see audio-tap.ts); the module's own nodes stay
+ * untouched. True when the recording has a sound track.
+ */
+function attachAudio(ctx: FlowContext, stream: MediaStream, owned: Owned): boolean {
   const audio = audioApi(ctx.k);
-  if (!audio) return;
+  if (!audio) return false;
   const tap = tapAudio(audio, ctx.warn);
-  if (!tap) return;
+  if (!tap) return false;
   owned.disposers.push(() => tap.dispose());
   try {
     for (const track of tap.tracks) stream.addTrack(track);
   } catch (err) {
     ctx.warn(`[CodeVid] the audio mix could not be attached to the recording (${errorMessage(err)})`);
-    return;
+    return false;
   }
   try {
     // A suspended context records silence; resuming may still need a user gesture (then the clip is silent).
@@ -93,6 +96,13 @@ function attachAudio(ctx: FlowContext, stream: MediaStream, owned: Owned): void 
   } catch {
     // the audio module unlocks on the next gesture by itself
   }
+  return true;
+}
+
+/** Judged at the end: the context may have been unlocked, and the first sound played, meanwhile. */
+function soundOf(ctx: FlowContext, attached: boolean): SoundOutcome {
+  if (!ctx.req.includeAudio || !ctx.k.uses.audio) return 'none';
+  return attached && audioApi(ctx.k)?.unlocked ? 'included' : 'unsupported';
 }
 
 function createRecorder(MR: typeof MediaRecorder, stream: MediaStream, mime: string, videoBitsPerSecond: number): MediaRecorder {
@@ -112,7 +122,7 @@ async function capture(
   MR: typeof MediaRecorder,
   mime: string,
   owned: Owned,
-): Promise<{ blob: Blob; elapsed: number }> {
+): Promise<{ blob: Blob; elapsed: number; audio: SoundOutcome }> {
   const { k, req, progress, stop } = ctx;
   const canvas = mirror.canvas as CaptureCanvas;
   if (typeof canvas.captureStream !== 'function') {
@@ -121,7 +131,7 @@ async function capture(
   mirror.paint();
   const stream = canvas.captureStream(req.fps);
   owned.tracks.push(...stream.getTracks());
-  if (req.includeAudio) attachAudio(ctx, stream, owned);
+  const attached = req.includeAudio && attachAudio(ctx, stream, owned);
 
   const bitrate = req.videoBitrate ?? defaultVideoBitrate(target.width, target.height, req.fps, mime.includes('mp4') ? 'avc' : 'vp9');
   const rec = createRecorder(MR, stream, mime, bitrate);
@@ -197,7 +207,7 @@ async function capture(
         : 'The recording came out empty (the browser produced no video data).',
     );
   }
-  return { blob, elapsed: Math.max(0, Math.min(elapsed, req.duration)) };
+  return { blob, elapsed: Math.max(0, Math.min(elapsed, req.duration)), audio: soundOf(ctx, attached) };
 }
 
 /**
@@ -235,7 +245,7 @@ export async function recordRealtime(ctx: FlowContext, opts: RealtimeOptions, bu
 
   const mirror = new MirrorCanvas(target);
   const owned: Owned = { tracks: [], disposers: [] };
-  let recorded: { blob: Blob; elapsed: number };
+  let recorded: Awaited<ReturnType<typeof capture>>;
   try {
     recorded = await capture(ctx, opts, target, mirror, MR, mime, owned);
   } finally {
@@ -252,5 +262,7 @@ export async function recordRealtime(ctx: FlowContext, opts: RealtimeOptions, bu
     height: target.height,
     method: 'realtime',
     fps: req.fps,
+    audio: recorded.audio,
+    ...speechMissing(ctx),
   };
 }

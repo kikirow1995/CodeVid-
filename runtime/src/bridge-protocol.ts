@@ -130,6 +130,8 @@ export interface CVBoot {
 export interface PreviewUsage {
   three: boolean;
   audio: boolean;
+  /** Lines spoken by the device's own voice (voice.say without an asset): heard in previews only. */
+  speech?: boolean;
   game: boolean;
   movie: boolean;
   /** FX pass names in the final chain. */
@@ -219,7 +221,13 @@ export type FrameMessage =
   | { type: 'cv:capture-result'; channel: string; id: string; frame?: CapturedFrame; error?: string }
   | { type: 'cv:headless-result'; channel: string; report: HeadlessReport }
   | { type: 'cv:record-progress'; channel: string; progress: number; stage: 'preparing' | 'video' | 'audio' | 'finalizing' }
-  | { type: 'cv:record-result'; channel: string; blob: Blob; mime: string; duration: number; width: number; height: number; method: 'realtime' | 'smooth'; fps: number }
+  | {
+      type: 'cv:record-result'; channel: string; blob: Blob; mime: string; duration: number; width: number; height: number; method: 'realtime' | 'smooth'; fps: number;
+      /** 'unsupported': the piece has sound, but this browser could not put it in the file. */
+      audio?: 'included' | 'none' | 'unsupported';
+      /** Lines spoken by the device's own voice are not in the file. */
+      speechMissing?: boolean;
+    }
   | { type: 'cv:record-error'; channel: string; message: string }
   /** The piece asked for a clean restart/backward seek: host reloads the frame with these boot overrides. */
   | { type: 'cv:request-reload'; channel: string; startAt: number; paused: boolean };

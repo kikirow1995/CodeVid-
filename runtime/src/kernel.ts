@@ -312,7 +312,8 @@ export interface ExportVideoOptions {
   width: number;
   height: number;
   fps: number;
-  container: 'mp4' | 'webm' | 'auto';
+  /** 'mov': QuickTime with uncompressed sound, for browsers without an audio encoder ('auto' picks it when needed). */
+  container: 'mp4' | 'mov' | 'webm' | 'auto';
   videoBitrate?: number;
   /** Rendered audio to mux (optional). */
   audio?: AudioBuffer | null;
@@ -328,21 +329,22 @@ export interface ExportVideoOptions {
 }
 
 export interface FrameEncoder {
+  /** Read these two after finish(): a file without sound may use another container. */
   readonly mime: string;
-  readonly container: 'mp4' | 'webm';
+  readonly container: 'mp4' | 'mov' | 'webm';
   /** Encoded frame size (even, long side ≤ 3840). */
   readonly width?: number;
   readonly height?: number;
   /** 'avc' | 'hevc' | 'vp9' | 'vp8' | 'av1'. */
   readonly videoCodec?: string;
-  /** 'aac' | 'opus' | 'vorbis', or null without an audio track. */
+  /** 'aac' | 'opus' | 'vorbis' | 'pcm-s16', or null without an audio track (settled by finish()). */
   readonly audioCodec?: string | null;
   readonly videoBitrate?: number;
   /** Frames added so far. */
   readonly frames?: number;
   /** Add the canvas's current pixels as the frame at `timestamp` seconds lasting `duration`. */
   addFrame(canvas: HTMLCanvasElement, timestamp: number, duration: number): Promise<void>;
-  /** Audio to mux at finish() (with audioLater); trimmed/padded to the video length. null = silence. */
+  /** Audio to mux at finish() (with audioLater); trimmed/padded to the video length. null = no audio track. */
   setAudio?(buffer: AudioBuffer | null): void;
   finish(): Promise<Blob>;
   cancel(): Promise<void>;
@@ -352,7 +354,7 @@ export interface ExportBundle {
   /** Bundle version (matches CV.version of the same build). */
   readonly version?: string;
   /** Best encodable configuration on this device, or null if WebCodecs encoding is unavailable. */
-  probe(opts: { width: number; height: number; fps: number; container: 'mp4' | 'webm' | 'auto'; audio: boolean }): Promise<{ container: 'mp4' | 'webm'; videoCodec: string; audioCodec: string | null } | null>;
+  probe(opts: { width: number; height: number; fps: number; container: 'mp4' | 'mov' | 'webm' | 'auto'; audio: boolean }): Promise<{ container: 'mp4' | 'mov' | 'webm'; videoCodec: string; audioCodec: string | null } | null>;
   createEncoder(opts: ExportVideoOptions): Promise<FrameEncoder>;
   /**
    * Convert a MediaRecorder blob (e.g. WebM) to a fast-start MP4 when possible (H.264 is copied,

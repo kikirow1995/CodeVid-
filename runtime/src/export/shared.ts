@@ -5,9 +5,10 @@
  */
 import type { ExportBundle, ExportVideoOptions, FrameEncoder } from '../kernel';
 
-export type ContainerName = 'mp4' | 'webm';
+/** 'mov' (QuickTime) is only used with uncompressed sound, where the browser has no audio encoder. */
+export type ContainerName = 'mp4' | 'mov' | 'webm';
 export type VideoCodecName = 'avc' | 'hevc' | 'vp9' | 'vp8' | 'av1';
-export type AudioCodecName = 'aac' | 'opus' | 'vorbis';
+export type AudioCodecName = 'aac' | 'opus' | 'vorbis' | 'pcm-s16';
 
 /** Output sample rate for muxed audio (the video-industry standard). */
 export const AUDIO_SAMPLE_RATE = 48000;
@@ -66,13 +67,14 @@ export function defaultAudioBitrate(codec: string): number {
 
 /** Base MIME type for a container. */
 export function containerMime(container: ContainerName): string {
-  return container === 'mp4' ? 'video/mp4' : 'video/webm';
+  return container === 'mov' ? 'video/quicktime' : `video/${container}`;
 }
 
-/** Container implied by a MIME type (null when it is neither MP4 nor WebM/Matroska). */
+/** Container implied by a MIME type (null when it is neither MP4/QuickTime nor WebM/Matroska). */
 export function containerOfMime(mime: string): ContainerName | null {
   const m = mime.toLowerCase();
-  if (m.includes('mp4') || m.includes('quicktime')) return 'mp4';
+  if (m.includes('quicktime')) return 'mov';
+  if (m.includes('mp4')) return 'mp4';
   if (m.includes('webm') || m.includes('matroska')) return 'webm';
   return null;
 }
@@ -101,14 +103,14 @@ export interface FrameEncoderExt extends FrameEncoder {
   readonly width: number;
   readonly height: number;
   readonly videoCodec: VideoCodecName;
-  /** Null when the file has no audio track. */
+  /** Null when the file has no audio track (settled once finish() is done). */
   readonly audioCodec: AudioCodecName | null;
   readonly videoBitrate: number;
   /** Frames added so far. */
   readonly frames: number;
   /**
-   * Audio to mux at finish(). Only meaningful when the encoder has an audio track; it is trimmed
-   * or padded with silence to the video length. null = silence.
+   * Audio to mux at finish(). Only meaningful when the encoder has an audio codec; it is trimmed
+   * or padded with silence to the video length. null = no sound (the file gets no audio track).
    */
   setAudio(buffer: AudioBuffer | null): void;
 }
@@ -125,7 +127,7 @@ export interface ToMp4Options {
 
 export interface ExportBundleExt extends ExportBundle {
   readonly version: string;
-  probe(opts: { width: number; height: number; fps: number; container: 'mp4' | 'webm' | 'auto'; audio: boolean }): Promise<ProbeResult | null>;
+  probe(opts: { width: number; height: number; fps: number; container: ContainerName | 'auto'; audio: boolean }): Promise<ProbeResult | null>;
   createEncoder(opts: EncoderOptions): Promise<FrameEncoderExt>;
   toMp4(blob: Blob, opts?: ToMp4Options): Promise<{ blob: Blob; mime: string }>;
   /**

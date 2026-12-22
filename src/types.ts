@@ -555,4 +555,8 @@ export interface RecordResult {
   method?: 'smooth' | 'realtime';
   /** Frames per second of the encoded video. */
   fps?: number;
+  /** 'unsupported': the piece has sound, but this browser could not put it in the file. */
+  audio?: 'included' | 'none' | 'unsupported';
+  /** Narration spoken by the device's own voice is not in the file. */
+  speechMissing?: boolean;
 }

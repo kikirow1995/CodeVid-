@@ -8,7 +8,7 @@ import { AUDIO_SAMPLE_RATE, type ExportBundleExt, type FrameEncoderExt } from '.
 import type { FlowContext, RecordOutcome } from './flow';
 import { frameCount } from './options';
 import { DOM_ONLY_MESSAGE, prepareTarget } from './source';
-import { RecordError, errorMessage, offlineRenderer, withTimeout, yieldToHost } from './util';
+import { RecordError, errorMessage, isSilent, offlineRenderer, speechMissing, withTimeout, yieldToHost } from './util';
 
 /** Real ms between event-loop yields (keeps the host responsive on the same thread). */
 const YIELD_EVERY_MS = 24;
@@ -59,9 +59,9 @@ export async function recordSmooth(ctx: FlowContext, bundle: ExportBundleExt): P
   const wantAudio = req.includeAudio && offlineRenderer(k) !== null;
   const config = await bundle.probe({ width: target.width, height: target.height, fps: req.fps, container: req.container, audio: wantAudio });
   if (!config) return { fallback: 'smooth export needs WebCodecs video encoding, which this browser lacks' };
-  // Without an audio encoder (e.g. Safari before WebCodecs audio) the export stays frame-exact but
-  // silent: a real-time recording would not reliably carry the sound either (the record frame has no
-  // user gesture to start an AudioContext, and CV.audio renders smooth sessions offline only).
+  // Without any way to write sound the export stays frame-exact but silent: a real-time recording
+  // would not reliably carry it either (the record frame has no user gesture to start an
+  // AudioContext, and CV.audio renders smooth sessions offline only).
   const audioPass = wantAudio && !!config.audioCodec;
   progress.setAudioPass(audioPass);
 
@@ -109,12 +109,16 @@ export async function recordSmooth(ctx: FlowContext, bundle: ExportBundleExt): P
     }
 
     const seconds = encoder.frames / req.fps;
-    if (audioPass) {
+    // Known only now: a piece that never made a sound gets a file without a sound track.
+    let sounding = wantAudio && k.uses.audio;
+    if (sounding && audioPass) {
       progress.report('audio', 0);
-      encoder.setAudio(await renderAudio(ctx, seconds));
+      const sound = await renderAudio(ctx, seconds);
+      if (sound && isSilent(sound)) sounding = false;
+      else encoder.setAudio(sound);
       progress.report('audio', 1);
-    } else if (wantAudio && k.uses.audio) {
-      ctx.warn('[CodeVid] this browser cannot encode audio (no WebCodecs AudioEncoder); the exported video has no sound');
+    } else if (sounding) {
+      ctx.warn('[CodeVid] this browser cannot write sound into a video; the exported video is silent');
     }
 
     progress.report('finalizing', 0);
@@ -128,6 +132,8 @@ export async function recordSmooth(ctx: FlowContext, bundle: ExportBundleExt): P
       height: encoder.height,
       method: 'smooth',
       fps: req.fps,
+      audio: !sounding ? 'none' : encoder.audioCodec ? 'included' : 'unsupported',
+      ...speechMissing(ctx),
     };
   } catch (err) {
     await encoder.cancel().catch(() => undefined);

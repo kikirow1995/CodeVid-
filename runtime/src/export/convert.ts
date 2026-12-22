@@ -1,6 +1,6 @@
 /**
  * Post-processing of MediaRecorder output with mediabunny's Conversion:
- *   toMp4   — any recording → fast-start MP4 with H.264 (+ AAC, or Opus when AAC cannot be encoded).
+ *   toMp4   — any recording → MP4 with H.264 (+ AAC, or Opus when AAC cannot be encoded).
  *             H.264 input is copied without re-encoding (this also turns MediaRecorder's fragmented
  *             MP4 into a regular one); VP8/VP9/AV1 input is transcoded, at a constant frame rate
  *             when one is given (MediaRecorder timestamps frames as they arrive, so its output is
@@ -10,20 +10,19 @@
  */
 import {
   BlobSource,
-  BufferTarget,
   Conversion,
   Input,
   MATROSKA,
   MP4,
-  Mp4OutputFormat,
   Output,
   QTFF,
   Quality,
   WEBM,
-  WebMOutputFormat,
   type ConversionAudioOptions,
   type InputFormat,
 } from 'mediabunny';
+import { outputFormat } from './mux';
+import { PartFile } from './part-file';
 import { canAudio, canVideo } from './probe';
 import { defaultAudioBitrate, defaultVideoBitrate, evenRound, exportWarn, type ToMp4Options } from './shared';
 
@@ -88,10 +87,11 @@ export async function toMp4(blob: Blob, opts: ToMp4Options = {}): Promise<Result
       else if (await canAudio('aac')) audio = { codec: 'aac', quality: new Quality({ bitrate: defaultAudioBitrate('aac') }) };
       else if (sourceAudio === 'opus') audio = {}; // MP4 holds Opus; copy it
       else if (await canAudio('opus')) audio = { codec: 'opus', quality: new Quality({ bitrate: defaultAudioBitrate('opus') }) };
-      else audio = { discard: true };
+      else return passthrough(blob, format); // the original with its sound beats an MP4 without
     }
 
-    const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
+    const file = new PartFile();
+    const output = new Output({ format: outputFormat('mp4', blob.size), target: file.target() });
     const conversion = await Conversion.init({
       input,
       output,
@@ -121,9 +121,8 @@ export async function toMp4(blob: Blob, opts: ToMp4Options = {}): Promise<Result
       };
     }
     await conversion.execute();
-    const buffer = output.target.buffer;
-    if (!buffer || buffer.byteLength === 0) return passthrough(blob, format);
-    return { blob: new Blob([buffer], { type: 'video/mp4' }), mime: 'video/mp4' };
+    if (file.size === 0) return passthrough(blob, format);
+    return { blob: file.toBlob('video/mp4'), mime: 'video/mp4' };
   } catch (err) {
     exportWarn('MP4 conversion failed, keeping the original recording', err);
     return passthrough(blob, format);
@@ -139,13 +138,13 @@ export async function fixWebm(blob: Blob): Promise<Result> {
   try {
     format = await input.getFormat();
     if (isIsobmff(format)) return passthrough(blob, format);
-    const output = new Output({ format: new WebMOutputFormat(), target: new BufferTarget() });
+    const file = new PartFile();
+    const output = new Output({ format: outputFormat('webm', blob.size), target: file.target() });
     const conversion = await Conversion.init({ input, output, tracks: 'primary', copy: { mode: 'forced' }, showWarnings: false });
     if (!conversion.isValid) return passthrough(blob, format);
     await conversion.execute();
-    const buffer = output.target.buffer;
-    if (!buffer || buffer.byteLength === 0) return passthrough(blob, format);
-    return { blob: new Blob([buffer], { type: 'video/webm' }), mime: 'video/webm' };
+    if (file.size === 0) return passthrough(blob, format);
+    return { blob: file.toBlob('video/webm'), mime: 'video/webm' };
   } catch (err) {
     exportWarn('WebM remux failed, keeping the original recording', err);
     return passthrough(blob, format);

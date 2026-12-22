@@ -1,39 +1,48 @@
 /**
- * Frame-exact encoder: canvas frames → WebCodecs (through mediabunny) → in-memory fast-start MP4
- * or WebM, with an optional audio track muxed from a rendered AudioBuffer.
+ * Frame-exact encoder: canvas frames → WebCodecs (through mediabunny) → a picture-only file kept in
+ * parts, which finish() muxes with the rendered sound into the final MP4, MOV or WebM.
  */
-import {
-  AudioBufferSource,
-  BufferTarget,
-  Mp4OutputFormat,
-  Output,
-  Quality,
-  VideoSample,
-  VideoSampleSource,
-  WebMOutputFormat,
-} from 'mediabunny';
-import { fitAudio } from './audio-fit';
+import { Output, Quality, VideoSample, VideoSampleSource } from 'mediabunny';
+import { MEMORY_LIMIT, mux, outputFormat, type MuxOptions } from './mux';
+import { PartFile } from './part-file';
 import { probe } from './probe';
 import {
   containerMime,
-  defaultAudioBitrate,
   defaultVideoBitrate,
   evenRound,
+  exportWarn,
   type AudioCodecName,
   type ContainerName,
   type EncoderOptions,
   type FrameEncoderExt,
-  type VideoCodecName,
+  type ProbeResult,
 } from './shared';
 
 /** Source and destination aspects closer than this are stretched instead of letterboxed. */
 const STRETCH_TOLERANCE = 0.01;
 
+interface EncoderSetup extends ProbeResult {
+  width: number;
+  height: number;
+  fps: number;
+  videoBitrate: number;
+  keyFrameInterval: number;
+  audio: AudioBuffer | null;
+  background: string | null;
+}
+
 class Encoder implements FrameEncoderExt {
-  readonly mime: string;
-  private readonly output: Output<Mp4OutputFormat | WebMOutputFormat, BufferTarget>;
+  readonly width: number;
+  readonly height: number;
+  readonly fps: number;
+  readonly videoCodec: ProbeResult['videoCodec'];
+  readonly videoBitrate: number;
+  /** Settled by finish(): a file that ends up without sound needs no sound track (nor MOV). */
+  audioCodec: AudioCodecName | null;
+  container: ContainerName;
+  private readonly picture = new PartFile(MEMORY_LIMIT);
+  private readonly output: Output;
   private readonly video: VideoSampleSource;
-  private readonly audioSource: AudioBufferSource | null;
   private scratch: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null;
   private pendingAudio: AudioBuffer | null;
   private readonly background: string | null;
@@ -41,41 +50,31 @@ class Encoder implements FrameEncoderExt {
   private added = 0;
   private state: 'open' | 'finishing' | 'done' | 'canceled' = 'open';
 
-  constructor(
-    readonly container: ContainerName,
-    readonly width: number,
-    readonly height: number,
-    readonly fps: number,
-    readonly videoCodec: VideoCodecName,
-    readonly audioCodec: AudioCodecName | null,
-    readonly videoBitrate: number,
-    keyFrameInterval: number,
-    audio: AudioBuffer | null,
-    background: string | null,
-  ) {
-    this.mime = containerMime(container);
-    this.background = background;
-    this.pendingAudio = audio;
-    const format = container === 'mp4' ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat();
-    this.output = new Output({ format, target: new BufferTarget() });
+  constructor(o: EncoderSetup) {
+    this.width = o.width;
+    this.height = o.height;
+    this.fps = o.fps;
+    this.videoCodec = o.videoCodec;
+    this.videoBitrate = o.videoBitrate;
+    this.audioCodec = o.audioCodec;
+    this.container = o.container;
+    this.background = o.background;
+    this.pendingAudio = o.audio;
+    // The picture goes straight into the parts file, with its index at the end.
+    this.output = new Output({ format: outputFormat(o.container === 'webm' ? 'webm' : 'mp4', Infinity), target: this.picture.target() });
     this.video = new VideoSampleSource({
-      codec: videoCodec,
-      quality: new Quality({ bitrate: videoBitrate, bitrateMode: 'variable' }),
-      keyFrameInterval,
+      codec: o.videoCodec,
+      quality: new Quality({ bitrate: o.videoBitrate, bitrateMode: 'variable' }),
+      keyFrameInterval: o.keyFrameInterval,
       latencyMode: 'quality',
       // Frames are always fitted to width × height before encoding; this only guards against surprises.
       sizeChangeBehavior: 'contain',
     });
-    this.output.addVideoTrack(this.video, { frameRate: fps });
-    if (audioCodec) {
-      this.audioSource = new AudioBufferSource({
-        codec: audioCodec,
-        quality: new Quality({ bitrate: defaultAudioBitrate(audioCodec) }),
-      });
-      this.output.addAudioTrack(this.audioSource);
-    } else {
-      this.audioSource = null;
-    }
+    this.output.addVideoTrack(this.video, { frameRate: o.fps });
+  }
+
+  get mime(): string {
+    return containerMime(this.container);
   }
 
   get frames(): number {
@@ -110,22 +109,43 @@ class Encoder implements FrameEncoderExt {
     this.state = 'finishing';
     try {
       this.video.close();
-      if (this.audioSource) {
-        await this.audioSource.add(await fitAudio(this.pendingAudio, this.endTime));
-        this.audioSource.close();
-      }
-      this.pendingAudio = null;
       await this.output.finalize();
-      const buffer = this.output.target.buffer;
-      if (!buffer) throw new Error('encoder produced no data');
+      const blob = (await this.withSound()) ?? (await this.pictureOnly());
+      if (blob.size === 0) throw new Error('encoder produced no data');
       this.state = 'done';
-      return new Blob([buffer], { type: this.mime });
+      return blob;
     } catch (err) {
       await this.cancel();
       throw err;
     } finally {
       this.release();
     }
+  }
+
+  /** Null when there is no sound, or it cannot be added: the picture took minutes and is worth keeping. */
+  private async withSound(): Promise<Blob | null> {
+    const buffer = this.pendingAudio;
+    const codec = this.audioCodec;
+    this.pendingAudio = null;
+    if (!buffer || !codec) return null;
+    try {
+      return await this.mux({ buffer, codec });
+    } catch (err) {
+      exportWarn('the sound could not be added to the video', err);
+      return null;
+    }
+  }
+
+  private async pictureOnly(): Promise<Blob> {
+    this.audioCodec = null;
+    if (this.container === 'mov') this.container = 'mp4';
+    // A long file (or any WebM) is complete as it is; a short MP4 gets its index moved to the front.
+    if (this.container === 'webm' || this.picture.size > MEMORY_LIMIT) return this.picture.toBlob(this.mime);
+    return this.mux(null);
+  }
+
+  private mux(sound: MuxOptions['sound']): Promise<Blob> {
+    return mux(this.picture, { container: this.container, videoCodec: this.videoCodec, fps: this.fps, seconds: this.endTime, sound });
   }
 
   async cancel(): Promise<void> {
@@ -203,19 +223,18 @@ export async function createEncoder(opts: EncoderOptions): Promise<FrameEncoderE
     Number.isFinite(opts.videoBitrate) && (opts.videoBitrate as number) > 0
       ? Math.round(opts.videoBitrate as number)
       : defaultVideoBitrate(width, height, fps, config.videoCodec);
-  const keyInterval = Number.isFinite(opts.keyFrameInterval) && (opts.keyFrameInterval as number) > 0 ? (opts.keyFrameInterval as number) : 2;
-  const enc = new Encoder(
-    config.container,
+  const enc = new Encoder({
+    container: config.container,
+    videoCodec: config.videoCodec,
+    audioCodec: wantAudio ? config.audioCodec : null,
     width,
     height,
     fps,
-    config.videoCodec,
-    wantAudio ? config.audioCodec : null,
-    bitrate,
-    keyInterval,
-    opts.audio ?? null,
-    typeof opts.background === 'string' && opts.background ? opts.background : null,
-  );
+    videoBitrate: bitrate,
+    keyFrameInterval: Number.isFinite(opts.keyFrameInterval) && (opts.keyFrameInterval as number) > 0 ? (opts.keyFrameInterval as number) : 2,
+    audio: opts.audio ?? null,
+    background: typeof opts.background === 'string' && opts.background ? opts.background : null,
+  });
   try {
     await enc.start();
   } catch (err) {

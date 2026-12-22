@@ -57,6 +57,15 @@ describe('record', () => {
     expect(t.manual.pendingTimers()).toBe(0);
   });
 
+  it('says when the file lacks the sound of the piece', async () => {
+    const t = testContext();
+    const run = recordVideo(t.ctx, project(), {});
+    await flush();
+    await started(t, iframes.frames[0]);
+    frameSays(t.manual.env, iframes.frames[0], { ...result(new Blob(['v'])), audio: 'unsupported', speechMissing: true });
+    await expect(run).resolves.toMatchObject({ audio: 'unsupported', speechMissing: true });
+  });
+
   it('passes explicit options through to boot.record', async () => {
     const t = testContext();
     void recordVideo(t.ctx, project(), { method: 'realtime', duration: 6, fps: 60, height: 720, includeAudio: false, container: 'webm' }).catch(() => {});

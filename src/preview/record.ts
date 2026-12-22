@@ -33,11 +33,15 @@ export function toRecordResult(m: Extract<FrameMessage, { type: 'cv:record-resul
   };
 }
 
-/** The runtime reports how it recorded (it may fall back from smooth to real time by itself). */
-export function recordedHow(m: { method?: unknown; fps?: unknown }): Pick<RecordResult, 'method' | 'fps'> {
-  const out: Pick<RecordResult, 'method' | 'fps'> = {};
+type RecordedHow = Pick<RecordResult, 'method' | 'fps' | 'audio' | 'speechMissing'>;
+
+/** The runtime reports how it recorded (it may fall back to real time by itself, or lack the sound). */
+export function recordedHow(m: { method?: unknown; fps?: unknown; audio?: unknown; speechMissing?: unknown }): RecordedHow {
+  const out: RecordedHow = {};
   if (m.method === 'smooth' || m.method === 'realtime') out.method = m.method;
   if (typeof m.fps === 'number' && Number.isFinite(m.fps) && m.fps > 0) out.fps = m.fps;
+  if (m.audio === 'included' || m.audio === 'none' || m.audio === 'unsupported') out.audio = m.audio;
+  if (m.speechMissing === true) out.speechMissing = true;
   return out;
 }
 

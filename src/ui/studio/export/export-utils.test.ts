@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_EXPORT_PREFS, estimateBytes, etaLabel, exportDims, formatName, sanitizePrefs } from './export-utils';
+import { DEFAULT_EXPORT_PREFS, estimateBytes, etaLabel, exportDims, formatName, missingSound, sanitizePrefs } from './export-utils';
 
 describe('export utils', () => {
   it('treats quality as the short side, with even dimensions', () => {
@@ -38,6 +38,15 @@ describe('export utils', () => {
   it('names formats', () => {
     expect(formatName('video/mp4;codecs=avc1')).toBe('MP4');
     expect(formatName('video/webm')).toBe('WebM');
+    expect(formatName('video/quicktime')).toBe('MOV');
     expect(formatName('text/html')).toBe('HTML');
+  });
+  it('says what sound a finished video lacks', () => {
+    expect(missingSound({ audio: 'included' })).toBeNull();
+    expect(missingSound({ audio: 'none' })).toBeNull();
+    expect(missingSound({})).toBeNull();
+    expect(missingSound({ audio: 'unsupported', method: 'smooth' })?.text).toMatch(/no sound.*Real-time/);
+    expect(missingSound({ audio: 'unsupported', method: 'realtime' })?.text).toMatch(/no sound.*Smooth/);
+    expect(missingSound({ audio: 'included', speechMissing: true })).toMatchObject({ voice: true });
   });
 });

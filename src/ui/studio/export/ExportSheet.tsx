@@ -1,6 +1,6 @@
 /** Export: a video (smooth or real-time), a standalone HTML file, or the project file. */
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { Clapperboard, Download, FileCode2, Gauge, Package, Share, Timer, TriangleExclamationPoint, X } from 'lucide-preact';
+import { Clapperboard, Download, FileCode2, Gauge, Package, Share, Timer, TriangleExclamationPoint, VolumeX, X } from 'lucide-preact';
 import type { ID, Project } from '../../../types';
 import { actions } from '../../../app/actions';
 import { currentProject, exportJobs, type ExportJob } from '../../../app/state';
@@ -9,6 +9,7 @@ import { previewState } from '../store';
 import { now, retainTicker } from '../lib/reactive';
 import { errorMessage, fireAndForget } from '../lib/safe';
 import {
+  canEncodeAudio,
   canRealtimeExport,
   canSmoothExport,
   canWriteMp4,
@@ -17,6 +18,7 @@ import {
   exportDims,
   formatName,
   loadExportPrefs,
+  missingSound,
   saveExportPrefs,
   type ExportContainer,
   type ExportFps,
@@ -57,7 +59,7 @@ function ExportSheet({ projectId, onClose }: { projectId: ID; onClose(): void })
       ) : featured?.status === 'running' ? (
         <ExportProgress job={featured} />
       ) : featured?.status === 'done' && featured.result ? (
-        <ExportResult job={featured} onAnother={() => setDismissed(new Set(dismissed).add(featured.id))} />
+        <ExportResult job={featured} onAnother={() => setDismissed(new Set(dismissed).add(featured.id))} onClose={onClose} />
       ) : (
         <VideoForm project={project} failed={featured?.status === 'error' ? featured : undefined} cancelled={video?.status === 'cancelled'} />
       )}
@@ -151,7 +153,7 @@ function VideoForm({ project, failed, cancelled }: { project: Project; failed?: 
   const [custom, setCustom] = useState(() => Math.round(Math.min(120, Math.max(3, timeline || 10))));
   const duration = useProject && timeline > 0 ? timeline : custom;
   const dims = exportDims(project.aspect, prefs.quality);
-  const usesAudio = previewState.value?.info?.uses?.audio;
+  const uses = previewState.value?.info?.uses;
   const [mp4, setMp4] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -200,7 +202,9 @@ function VideoForm({ project, failed, cancelled }: { project: Project; failed?: 
         ? prefs.container === 'mp4'
           ? 'This browser can’t write MP4 with this method. Try the other method, or pick Auto to get WebM.'
           : 'This browser can’t write MP4 here, so you’ll get WebM.'
-        : 'MP4 plays everywhere and is best for sharing.';
+        : method === 'smooth' && prefs.includeAudio && uses?.audio && !canEncodeAudio()
+          ? 'With sound, this browser writes a MOV file. Photos and most apps open it.'
+          : 'MP4 plays everywhere and is best for sharing.';
 
   return (
     <div class="sd-export__form">
@@ -264,7 +268,15 @@ function VideoForm({ project, failed, cancelled }: { project: Project; failed?: 
 
       <Toggle
         label="Include audio"
-        description={usesAudio === false ? 'This piece doesn’t seem to play sound.' : method === 'realtime' ? 'Recorded from playback.' : 'Mixed in from the project’s audio.'}
+        description={
+          uses?.audio === false
+            ? 'This piece doesn’t seem to play sound.'
+            : uses?.speech
+              ? 'The narration uses your device’s own voice, which can’t be recorded. Everything else is mixed in.'
+              : method === 'realtime'
+                ? 'Recorded from playback.'
+                : 'Mixed in from the project’s audio.'
+        }
         checked={prefs.includeAudio}
         onChange={(v) => set('includeAudio', v)}
       />
@@ -334,8 +346,9 @@ function ExportProgress({ job }: { job: ExportJob }) {
   );
 }
 
-function ExportResult({ job, onAnother }: { job: ExportJob; onAnother(): void }) {
+function ExportResult({ job, onAnother, onClose }: { job: ExportJob; onAnother(): void; onClose(): void }) {
   const r = job.result!;
+  const missing = missingSound(r);
   return (
     <div class="sd-export__result">
       <div class="sd-export__video" style={r.width && r.height ? { aspectRatio: `${r.width} / ${r.height}` } : undefined}>
@@ -345,6 +358,23 @@ function ExportResult({ job, onAnother }: { job: ExportJob; onAnother(): void })
         <span class="sd-export__filename">{r.filename}</span>
         <span class="sd-muted">{resultLine(job)}</span>
       </div>
+      {missing && (
+        <div class="sd-banner sd-banner--warn" role="note">
+          <VolumeX size={18} aria-hidden="true" />
+          <span class="sd-banner__text">{missing.text}</span>
+          {missing.voice && (
+            <Button
+              size="sm"
+              onClick={() => {
+                onClose();
+                actions.navigate({ name: 'settings', section: 'providers' });
+              }}
+            >
+              Voices
+            </Button>
+          )}
+        </div>
+      )}
       <Button
         variant="primary"
         size="lg"

@@ -1,6 +1,7 @@
 /** Small async helpers for the record flows. Real time only (k.real): never the virtual clock. */
 import type { AudioApi, CVApi } from '../api';
 import type { Kernel } from '../kernel';
+import type { FlowContext } from './flow';
 
 /** A failure whose message is shown to the user as is. */
 export class RecordError extends Error {
@@ -76,6 +77,19 @@ export function offlineRenderer(k: Kernel): AudioApi['renderOffline'] | null {
   } catch {
     return null;
   }
+}
+
+/** Nothing audible in the whole buffer (below about -80 dB). */
+export function isSilent(buffer: AudioBuffer): boolean {
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    if (buffer.getChannelData(c).some((v) => v > 1e-4 || v < -1e-4)) return false;
+  }
+  return true;
+}
+
+/** Outcome flag: lines spoken by the device's own voice are missing from the file. */
+export function speechMissing({ k, req }: FlowContext): { speechMissing?: true } {
+  return req.includeAudio && k.uses.speech ? { speechMissing: true } : {};
 }
 
 export function errorMessage(err: unknown): string {

@@ -116,7 +116,8 @@ export function mediaActions(self: AppActions): MediaActions {
         const url = URL.createObjectURL(result.blob);
         patchJob(job.id, { status: 'done', progress: 1, stage: 'Done', result: { ...result, url, filename } });
         self.haptic('success');
-        self.toast(`Your video is ready (${formatBytes(result.blob.size)}).`, 'success', {
+        const silent = result.audio === 'unsupported' ? ', but it has no sound' : result.speechMissing ? ', but without the narration' : '';
+        self.toast(`Your video is ready${silent} (${formatBytes(result.blob.size)}).`, silent ? 'warn' : 'success', {
           action: { label: isTouchDevice() ? 'Share' : 'Save', run: () => void self.saveFile(result.blob, filename) },
           timeoutMs: 15_000,
         });

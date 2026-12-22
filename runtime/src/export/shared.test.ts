@@ -61,7 +61,8 @@ describe('mime helpers', () => {
     expect(containerMime('webm')).toBe('video/webm');
     expect(containerOfMime('video/mp4;codecs=avc1')).toBe('mp4');
     expect(containerOfMime('video/x-matroska')).toBe('webm');
-    expect(containerOfMime('video/quicktime')).toBe('mp4');
+    expect(containerOfMime('video/quicktime')).toBe('mov');
+    expect(containerMime('mov')).toBe('video/quicktime');
     expect(containerOfMime('image/png')).toBeNull();
   });
 });

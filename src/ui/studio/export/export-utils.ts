@@ -1,5 +1,5 @@
 /** Export sheet helpers: output size, size estimates, remembered choices, browser support. */
-import type { AspectRatio } from '../../../types';
+import type { AspectRatio, RecordResult } from '../../../types';
 import { aspectValue } from '../lib/player-layout';
 
 export type Quality = 720 | 1080;
@@ -78,6 +78,11 @@ export function canSmoothExport(): boolean {
   return typeof (globalThis as { VideoEncoder?: unknown }).VideoEncoder === 'function';
 }
 
+/** Without it, a smooth export with sound becomes a QuickTime file (its sound needs no encoder). */
+export function canEncodeAudio(): boolean {
+  return typeof (globalThis as { AudioEncoder?: unknown }).AudioEncoder === 'function';
+}
+
 /** Real-time export records the canvas with MediaRecorder. */
 export function canRealtimeExport(): boolean {
   return typeof (globalThis as { MediaRecorder?: unknown }).MediaRecorder === 'function';
@@ -106,9 +111,22 @@ export async function canWriteMp4(method: ExportMethod, dims: { width: number; h
   }
 }
 
+/** What the finished video lacks and what to do about it; null when all its sound is there. */
+export function missingSound(r: Pick<RecordResult, 'audio' | 'speechMissing' | 'method'>): { text: string; voice: boolean } | null {
+  if (r.audio === 'unsupported') {
+    const advice = r.method === 'realtime' ? 'Try the Smooth method, or another browser.' : 'Try the Real-time method, or another browser.';
+    return { text: `This video has no sound, because this browser couldn’t add it. ${advice}`, voice: false };
+  }
+  if (r.speechMissing) {
+    return { text: 'The narration isn’t in this video. Your device’s own voice spoke it, and that can’t be recorded. Add a voice service, then ask for the narration again.', voice: true };
+  }
+  return null;
+}
+
 /** "MP4" / "WebM" from a mime type. */
 export function formatName(mime: string): string {
   if (/mp4/i.test(mime)) return 'MP4';
+  if (/quicktime/i.test(mime)) return 'MOV';
   if (/webm/i.test(mime)) return 'WebM';
   if (/html/i.test(mime)) return 'HTML';
   return mime.split('/')[1]?.split(';')[0]?.toUpperCase() || 'File';

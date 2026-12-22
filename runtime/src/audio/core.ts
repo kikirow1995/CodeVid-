@@ -64,6 +64,7 @@ export class AudioCore {
     this.log.push(rec);
     if (this.log.length > this.maxLog()) this.prune();
     this.k.uses.audio = true;
+    if (rec.kind === 'speech') this.k.uses.speech = true;
     try {
       this.listener?.added(rec);
     } catch (err) {
