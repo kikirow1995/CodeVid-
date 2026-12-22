@@ -11,22 +11,35 @@
  * - A failed put (e.g. storage full) keeps the in-memory state, reports through
  *   `onPersistError` and is retried with the next change or flush — mutations do not reject
  *   for persistence problems, only for invalid input.
+ * - Several windows (tabs, the installed app plus a browser tab) share one database. Each put is
+ *   a compare-and-set on the project's stored revision: when another window saved the project
+ *   since this one read it, its copy is merged with this window's changes (./project-merge.ts)
+ *   and the merge is saved; when it deleted the project, the project is dropped here. With a
+ *   sync channel, windows also tell each other about saves so open copies stay fresh.
  */
-import type { ProjectGateway, Storage } from '../services';
+import type { ProjectGateway, Storage, StoredProject } from '../services';
 import type { AssetMeta, ChatMessage, ID, Project, ProjectFile, ProjectVersion, RunState } from '../types';
 import { LIMITS, byUpdatedDesc, toSummary } from '../storage/limits';
-import { StorageFullError, isQuotaError } from '../storage/types';
+import { StorageFullError, isProjectConflict, isQuotaError, revisionOf } from '../storage/types';
 import { newId } from './ids';
 import { PathError, kindFromMime, mimeFromName, normalizeProjectPath, sanitizeAssetName, splitExt, uniqueName } from './paths';
+import { mergeProject } from './project-merge';
 import { repairProject, replaceAssetReferences, sameFiles, sanitizeMetaPatch } from './project-model';
 import { redactSecrets } from './redact';
 import { currentProject, projectList } from './state';
+import type { SyncChannel } from './sync';
 
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_FILES = 400;
 export const MAX_MESSAGES = 500;
 const MAX_CACHED_PROJECTS = 8;
 const MAX_THUMBNAIL_CHARS = 400_000;
+/** Merge-and-retry rounds when other windows keep saving the same project. */
+const MAX_MERGE_ROUNDS = 5;
+/** Coalescing window for re-reading what other windows saved. */
+const REMOTE_REFRESH_MS = 300;
+/** Merge base for a project that has no stored copy yet: every local entry counts as a change. */
+const EMPTY_BASE = { files: {}, assets: [], messages: [], versions: [] } as unknown as Project;
 
 export interface GatewayOptions {
   storage: Storage;
@@ -39,6 +52,10 @@ export interface GatewayOptions {
   /** Longest a change may wait during a continuous burst. Default 1000 ms. */
   maxWaitMs?: number;
   now?(): number;
+  /** Change notices to and from other windows on the same database (keeps open copies fresh). */
+  sync?: SyncChannel | null;
+  /** Another window deleted a project this window knew; it has been dropped here. */
+  onRemoteDelete?(projectId: ID): void;
 }
 
 export interface AppProjectGateway extends ProjectGateway {
@@ -61,6 +78,11 @@ export interface AppProjectGateway extends ProjectGateway {
   /** Keep a project in memory while work on it is in flight. Returns release(). */
   retain(projectId: ID): () => void;
   hasPendingWrites(): boolean;
+  /**
+   * Stop persisting for good (Reset app): pending and later writes, run saves and new projects
+   * are dropped, so nothing re-creates data that is being deleted. Reads keep working.
+   */
+  dispose(): void;
 }
 
 export class ProjectNotFoundError extends Error {
@@ -96,6 +118,15 @@ export function createProjectGateway(opts: GatewayOptions): AppProjectGateway {
 
   const runPasses = new Map<ID, { latest: RunState }>();
   const runChains = new Map<ID, Promise<void>>();
+  let disposed = false;
+
+  /** Per cached project: the copy last read from or written to storage, and its revision. */
+  const bases = new Map<ID, Project>();
+  const revs = new Map<ID, number>();
+  /** Projects another window saved while this one was hidden (re-read when it shows again). */
+  const stale = new Set<ID>();
+  const refreshTimers = new Map<ID, ReturnType<typeof setTimeout>>();
+  let listTimer: ReturnType<typeof setTimeout> | null = null;
 
   // ───────────── memory ─────────────
 
@@ -114,7 +145,16 @@ export function createProjectGateway(opts: GatewayOptions): AppProjectGateway {
       if (cache.size <= MAX_CACHED_PROJECTS) break;
       if (id === currentId || dirty.has(id) || timers.has(id) || chains.has(id) || (retained.get(id) ?? 0) > 0) continue;
       cache.delete(id);
+      bases.delete(id);
+      revs.delete(id);
+      stale.delete(id);
     }
+  }
+
+  /** A stored record without its revision, and the revision. */
+  function fromStorage(stored: StoredProject): { project: Project; rev: number } {
+    const { rev: _rev, ...project } = stored;
+    return { project, rev: revisionOf(stored) };
   }
 
   async function load(projectId: ID): Promise<Project | undefined> {
@@ -128,8 +168,11 @@ export function createProjectGateway(opts: GatewayOptions): AppProjectGateway {
           loading.delete(projectId);
           if (cache.has(projectId)) return cache.get(projectId);
           if (!stored || deleted.has(projectId)) return undefined;
-          const { project, changed } = repairProject(stored);
+          const { project: base, rev } = fromStorage(stored);
+          const { project, changed } = repairProject(base);
           cache.set(projectId, project);
+          bases.set(projectId, base);
+          revs.set(projectId, rev);
           if (changed) void persist(projectId);
           evict();
           return project;
@@ -173,32 +216,9 @@ export function createProjectGateway(opts: GatewayOptions): AppProjectGateway {
     }
   }
 
-  function writeNow(projectId: ID): Promise<void> {
-    const pendingTimer = timers.get(projectId);
-    if (pendingTimer) {
-      clearTimeout(pendingTimer.timer);
-      timers.delete(projectId);
-    }
+  /** Run `task` after every earlier save or refresh of the project. `task` must not reject. */
+  function enqueue(projectId: ID, task: () => Promise<void>): Promise<void> {
     const prev = chains.get(projectId) ?? Promise.resolve();
-    // Never rejects, so the chain keeps going and `void link.finally()` cannot go unhandled.
-    const task = async () => {
-      if (!dirty.has(projectId)) return;
-      dirty.delete(projectId);
-      const snapshot = cache.get(projectId);
-      const resolved = waiters.get(projectId) ?? [];
-      waiters.delete(projectId);
-      try {
-        if (snapshot && !deleted.has(projectId)) {
-          await storage.putProject(snapshot);
-          if (!deleted.has(projectId)) upsertSummary(snapshot);
-        }
-      } catch (e) {
-        if (!deleted.has(projectId)) dirty.add(projectId);
-        reportPersistError(e);
-      } finally {
-        for (const resolve of resolved) resolve();
-      }
-    };
     const link = prev.then(task, task);
     chains.set(projectId, link);
     void link.finally(() => {
@@ -207,7 +227,175 @@ export function createProjectGateway(opts: GatewayOptions): AppProjectGateway {
     return link;
   }
 
+  function writeNow(projectId: ID): Promise<void> {
+    const pendingTimer = timers.get(projectId);
+    if (pendingTimer) {
+      clearTimeout(pendingTimer.timer);
+      timers.delete(projectId);
+    }
+    // Never rejects, so the chain keeps going and `void link.finally()` cannot go unhandled.
+    return enqueue(projectId, async () => {
+      if (!dirty.has(projectId)) return;
+      dirty.delete(projectId);
+      const resolved = waiters.get(projectId) ?? [];
+      waiters.delete(projectId);
+      try {
+        await putLatest(projectId);
+      } catch (e) {
+        if (!deleted.has(projectId) && !disposed) dirty.add(projectId);
+        reportPersistError(e);
+      } finally {
+        for (const resolve of resolved) resolve();
+      }
+    });
+  }
+
+  /**
+   * Save the cached project as a compare-and-set on the revision it was read at. When another
+   * window saved it meanwhile, merge that copy with this window's changes and save the merge.
+   */
+  async function putLatest(projectId: ID): Promise<void> {
+    for (let round = 0; ; round++) {
+      const snapshot = cache.get(projectId);
+      if (!snapshot || deleted.has(projectId) || disposed) return;
+      const expectRev = revs.get(projectId);
+      let rev: number | void;
+      try {
+        rev = await storage.putProject(snapshot, expectRev === undefined ? undefined : { expectRev });
+      } catch (e) {
+        if (!isProjectConflict(e) || round >= MAX_MERGE_ROUNDS) throw e;
+        await adoptStored(projectId);
+        continue;
+      }
+      bases.set(projectId, snapshot);
+      // A backend without revisions resolves nothing: plain saves from now on.
+      if (typeof rev === 'number') revs.set(projectId, rev);
+      else revs.delete(projectId);
+      if (!deleted.has(projectId)) {
+        upsertSummary(snapshot);
+        opts.sync?.post(typeof rev === 'number' ? { type: 'project', id: projectId, rev } : { type: 'project', id: projectId });
+      }
+      return;
+    }
+  }
+
+  /**
+   * Re-read a cached project that another window saved: its copy becomes the new base and this
+   * window's unsaved changes are merged on top. A project deleted there is dropped here.
+   * Runs on the project's chain (never concurrently with a save of it).
+   */
+  async function adoptStored(projectId: ID): Promise<void> {
+    stale.delete(projectId);
+    const stored = await storage.getProject(projectId);
+    if (deleted.has(projectId) || disposed || !cache.has(projectId)) return;
+    if (!stored) {
+      forget(projectId);
+      notifyRemoteDelete(projectId);
+      return;
+    }
+    const { project: remote, rev } = fromStorage(stored);
+    if (revs.get(projectId) === rev) return;
+    const local = cache.get(projectId)!;
+    const merged = mergeProject(bases.get(projectId) ?? EMPTY_BASE, local, remote, { messages: MAX_MESSAGES, versions: LIMITS.versions });
+    bases.set(projectId, remote);
+    revs.set(projectId, rev);
+    commit(projectId, merged, false);
+    upsertSummary(merged);
+    // Bytes of assets the other window regenerated or removed: object-URL caches drop them.
+    const after = new Map(merged.assets.map((a) => [a.id, a]));
+    for (const asset of local.assets) {
+      const next = after.get(asset.id);
+      if (!next || (next !== asset && JSON.stringify(next) !== JSON.stringify(asset))) opts.onAssetChanged?.(projectId, asset.id);
+    }
+  }
+
+  /** Drop a project from memory and the signals (deleted here or in another window). */
+  function forget(projectId: ID): void {
+    deleted.add(projectId);
+    const timer = timers.get(projectId);
+    if (timer) clearTimeout(timer.timer);
+    timers.delete(projectId);
+    dirty.delete(projectId);
+    for (const resolve of waiters.get(projectId) ?? []) resolve();
+    waiters.delete(projectId);
+    const refresh = refreshTimers.get(projectId);
+    if (refresh) clearTimeout(refresh);
+    refreshTimers.delete(projectId);
+    stale.delete(projectId);
+    const project = cache.get(projectId);
+    cache.delete(projectId);
+    bases.delete(projectId);
+    revs.delete(projectId);
+    for (const asset of project?.assets ?? []) opts.onAssetChanged?.(projectId, asset.id);
+    if (currentProject.peek()?.id === projectId) currentProject.value = null;
+    projectList.value = projectList.peek().filter((s) => s.id !== projectId);
+  }
+
+  function notifyRemoteDelete(projectId: ID): void {
+    try {
+      opts.onRemoteDelete?.(projectId);
+    } catch {
+      // A failing listener must not break a save chain.
+    }
+  }
+
+  // ───────────── other windows ─────────────
+
+  const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+  /** Re-read a project another window saved (coalesced; deferred while this window is hidden). */
+  function scheduleRefresh(projectId: ID, rev: number | undefined): void {
+    if (rev !== undefined && revs.has(projectId) && rev <= revs.get(projectId)!) return;
+    if (hidden()) {
+      stale.add(projectId);
+      return;
+    }
+    if (refreshTimers.has(projectId)) return;
+    refreshTimers.set(
+      projectId,
+      setTimeout(() => {
+        refreshTimers.delete(projectId);
+        if (!cache.has(projectId) || deleted.has(projectId) || disposed) return;
+        void enqueue(projectId, async () => {
+          try {
+            await adoptStored(projectId);
+          } catch {
+            // Keep the cached copy: the next save merges with the stored one anyway.
+          }
+        });
+      }, REMOTE_REFRESH_MS),
+    );
+  }
+
+  function scheduleListRefresh(): void {
+    if (listTimer || disposed) return;
+    listTimer = setTimeout(() => {
+      listTimer = null;
+      if (!disposed) void gateway.loadList().catch(() => undefined);
+    }, REMOTE_REFRESH_MS);
+  }
+
+  const unsubscribeSync = opts.sync?.subscribe((message) => {
+    if (disposed) return;
+    if (message.type === 'project-deleted') {
+      if (deleted.has(message.id)) return;
+      const known = cache.has(message.id) || projectList.peek().some((s) => s.id === message.id);
+      forget(message.id);
+      if (known) notifyRemoteDelete(message.id);
+    } else if (message.type === 'project') {
+      scheduleListRefresh();
+      if (cache.has(message.id) && !deleted.has(message.id)) scheduleRefresh(message.id, message.rev);
+    }
+  });
+
+  const onVisibility = () => {
+    if (hidden()) return;
+    for (const id of [...stale]) scheduleRefresh(id, undefined);
+  };
+  if (opts.sync && typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+
   function persist(projectId: ID): Promise<void> {
+    if (disposed) return Promise.resolve();
     dirty.add(projectId);
     const done = new Promise<void>((resolve) => {
       const list = waiters.get(projectId);
@@ -247,8 +435,12 @@ export function createProjectGateway(opts: GatewayOptions): AppProjectGateway {
     },
 
     async add(project) {
+      if (disposed) throw new Error('The app is being reset.');
       deleted.delete(project.id);
       cache.set(project.id, project);
+      // A new record: its first save is unconditional.
+      bases.delete(project.id);
+      revs.delete(project.id);
       upsertSummary(project);
       dirty.add(project.id);
       await writeNow(project.id);
@@ -265,12 +457,9 @@ export function createProjectGateway(opts: GatewayOptions): AppProjectGateway {
       for (const resolve of waiters.get(projectId) ?? []) resolve();
       waiters.delete(projectId);
       await chains.get(projectId);
-      const project = cache.get(projectId);
-      cache.delete(projectId);
-      for (const asset of project?.assets ?? []) opts.onAssetChanged?.(projectId, asset.id);
-      if (currentProject.peek()?.id === projectId) currentProject.value = null;
-      projectList.value = projectList.peek().filter((s) => s.id !== projectId);
+      forget(projectId);
       await storage.deleteProject(projectId);
+      opts.sync?.post({ type: 'project-deleted', id: projectId });
     },
 
     async writeFile(projectId, path, content) {
@@ -533,7 +722,7 @@ export function createProjectGateway(opts: GatewayOptions): AppProjectGateway {
     },
 
     saveRun(run) {
-      if (deleted.has(run.projectId)) return Promise.resolve();
+      if (disposed || deleted.has(run.projectId)) return Promise.resolve();
       const queued = runPasses.get(run.id);
       if (queued) {
         // A pass is already waiting: it will write this newer snapshot.
@@ -545,7 +734,7 @@ export function createProjectGateway(opts: GatewayOptions): AppProjectGateway {
       const prev = runChains.get(run.id) ?? Promise.resolve();
       const task = async () => {
         runPasses.delete(run.id);
-        if (deleted.has(pass.latest.projectId)) return;
+        if (disposed || deleted.has(pass.latest.projectId)) return;
         try {
           await storage.putRun(pass.latest);
         } catch (e) {
@@ -575,6 +764,22 @@ export function createProjectGateway(opts: GatewayOptions): AppProjectGateway {
     },
 
     hasPendingWrites: () => dirty.size > 0 || timers.size > 0 || chains.size > 0 || runChains.size > 0,
+
+    dispose() {
+      disposed = true;
+      for (const { timer } of timers.values()) clearTimeout(timer);
+      timers.clear();
+      dirty.clear();
+      runPasses.clear();
+      for (const list of waiters.values()) for (const resolve of list) resolve();
+      waiters.clear();
+      unsubscribeSync?.();
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
+      for (const timer of refreshTimers.values()) clearTimeout(timer);
+      refreshTimers.clear();
+      if (listTimer) clearTimeout(listTimer);
+      listTimer = null;
+    },
   };
 
   return gateway;

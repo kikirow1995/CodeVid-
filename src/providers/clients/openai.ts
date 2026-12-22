@@ -1,8 +1,8 @@
 import type { MediaOutput } from '../../services';
 import type { ImageRequest, SpeechRequest } from '../../types';
-import { loadReferences } from '../assets';
+import { loadReferences, toPng, type LoadedImage } from '../assets';
 import { base64ToBytes, extensionForMime } from '../bytes';
-import { ProviderError, makeError } from '../errors';
+import { ProviderError, SCOPE_TEXT_RE, isProviderError, makeError } from '../errors';
 import { sendBytes, sendJson } from '../http';
 import { buildOutput } from '../output';
 import { openaiImageSize } from '../sizes';
@@ -24,6 +24,20 @@ interface ImagesResponse {
   usage?: unknown;
 }
 
+/** Image edits take PNG, WebP or JPEG only (openai@7.79.0 ImageEditParams.image). */
+const EDIT_INPUT_TYPES = new Set(['image/png', 'image/webp', 'image/jpeg']);
+
+/** Reference images in a format the edits endpoint takes: GIFs become PNGs, or are skipped with a warning. */
+async function editReferences(env: ClientEnv, names: readonly string[] | undefined): Promise<LoadedImage[]> {
+  const out: LoadedImage[] = [];
+  for (const ref of await loadReferences(env.ctx, names, MAX_REFERENCES, env.warnings)) {
+    const usable = EDIT_INPUT_TYPES.has(ref.mime) ? ref : await toPng(ref);
+    if (usable) out.push(usable);
+    else env.warnings.push(`Reference "${ref.name}" is a GIF, which OpenAI can't take, so it was skipped.`);
+  }
+  return out;
+}
+
 /** Only the gpt-4o-mini-tts family follows free-form delivery instructions. */
 function supportsInstructions(model: string): boolean {
   return /^gpt-4o-mini-tts/.test(model) || /^gpt-.*tts/.test(model);
@@ -31,7 +45,7 @@ function supportsInstructions(model: string): boolean {
 
 async function image(req: ImageRequest, env: ClientEnv): Promise<MediaOutput> {
   const aspect = req.aspect ?? '16:9';
-  const refs = await loadReferences(env.ctx, req.references, MAX_REFERENCES, env.warnings);
+  const refs = await editReferences(env, req.references);
   const format = req.transparent ? 'png' : 'webp';
   const params: Record<string, string> = {
     model: env.model,
@@ -127,7 +141,18 @@ export const openaiClient: ProviderClient = {
     return OPENAI_VOICES;
   },
   async testKey(http, key, signal) {
-    await sendJson(http, `${OPENAI_BASE}/models`, { headers: auth(key), signal, timeoutMs: 20_000 });
-    return { ok: true, message: 'OpenAI key works.' };
+    try {
+      await sendJson(http, `${OPENAI_BASE}/models`, { headers: auth(key), signal, timeoutMs: 20_000 });
+      return { ok: true, message: 'OpenAI key works.' };
+    } catch (error) {
+      // A restricted key can generate without "Models: Read" (api.model.read): it is valid, just scoped.
+      if (isProviderError(error) && error.code === 'auth' && SCOPE_TEXT_RE.test(error.message)) {
+        return {
+          ok: true,
+          message: 'OpenAI key is valid but restricted: it can’t list models, so this check can’t confirm the rest. Make sure it allows “Model capabilities” (images and speech).',
+        };
+      }
+      throw error;
+    }
   },
 };

@@ -22,7 +22,7 @@ export {
   cx,
 } from './controls';
 export type { ButtonProps, IconButtonProps, ChipProps, SegmentedOption, TextInputProps, TextAreaProps } from './controls';
-export { Sheet, KitHost, openSheet, confirmDialog, promptDialog, closeAllSheets } from './overlays';
+export { Sheet, KitHost, openSheet, confirmDialog, promptDialog, closeAllSheets, useDiscardGuard } from './overlays';
 export type { SheetProps, OpenSheetOptions, ConfirmOptions, PromptOptions } from './overlays';
 export { Card, Section, List, ListItem, EmptyState, TopBar, Tabs } from './layout';
 export type { ListItemProps, TopBarProps, TabDef } from './layout';

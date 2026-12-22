@@ -23,6 +23,8 @@ export interface DocumentExtras {
   headPrelude?: string | ((info: { libs: string[] }) => string);
   bodyEpilogue?: string;
   signal?: AbortSignal;
+  /** Guard the piece's loops (default true); see AssembleInput.loopGuard. */
+  loopGuard?: boolean;
 }
 
 /** The project kind when known: environments always get the 3D kit. */
@@ -92,6 +94,7 @@ export async function buildDocument(deps: DocumentDeps, project: PreviewProject,
     notices,
     headPrelude: typeof prelude === 'function' ? prelude({ libs: libs.map((l) => l.name) }) : prelude,
     bodyEpilogue: extras.bodyEpilogue,
+    loopGuard: extras.loopGuard,
   });
   return { html: out.html, libs: libs.map((l) => l.name), uses3d, syntaxErrors: checkScripts(out.scripts) };
 }

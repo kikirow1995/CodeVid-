@@ -12,6 +12,14 @@ import type { AnthropicLike, WireMessage } from './wire';
 /** Output cap for one-shot completions unless the request sets one. */
 export const MAX_COMPLETE_OUTPUT_TOKENS = 16_000;
 
+/**
+ * Smallest cap for a model with adaptive thinking. Thinking counts toward max_tokens, and current
+ * models think by default even when the request doesn't ask for it (`thinking: false` only leaves
+ * the parameter out; some models, e.g. Claude Opus 5.5, can't turn it off): a cap sized for the
+ * answer alone can be used up before any text.
+ */
+export const MIN_OUTPUT_TOKENS_WITH_THINKING = 1_024;
+
 export interface CompleteDeps {
   client: AnthropicLike;
   model: ModelInfo;
@@ -35,9 +43,10 @@ export async function completeOnce(req: CompleteRequest, deps: CompleteDeps): Pr
     const system = [req.system?.trim() ?? '', req.jsonSchema && !useFormat ? jsonAnswerInstruction(req.jsonSchema) : '']
       .filter(Boolean)
       .join('\n\n');
+    const maxTokens = req.maxTokens ?? Math.min(model.maxOutputTokens ?? MAX_COMPLETE_OUTPUT_TOKENS, MAX_COMPLETE_OUTPUT_TOKENS);
     return buildRequest({
       model: req.model,
-      maxTokens: req.maxTokens ?? Math.min(model.maxOutputTokens ?? MAX_COMPLETE_OUTPUT_TOKENS, MAX_COMPLETE_OUTPUT_TOKENS),
+      maxTokens: model.adaptiveThinking ? Math.max(maxTokens, MIN_OUTPUT_TOKENS_WITH_THINKING) : maxTokens,
       system: system || undefined,
       messages,
       thinking: req.thinking !== false && model.adaptiveThinking && !features.isOff('thinking', req.model),

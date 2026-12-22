@@ -120,7 +120,7 @@ export const PROVIDERS: ProviderInfo[] = [
 
 /**
  * "Auto" order per capability: the strongest generally available option first. OpenAI speech is
- * last because its models retire on 6 Jan 2027.
+ * last because its models retire on 6 Jan 2027 (from then on supports() drops it entirely).
  */
 export const AUTO_ORDER: Record<MediaCapability, ProviderId[]> = {
   image: ['gemini', 'openai', 'fal'],
@@ -136,8 +136,19 @@ export function providerInfo(id: ProviderId): ProviderInfo {
   return info;
 }
 
-export function supports(id: ProviderId, cap: MediaCapability): boolean {
-  return providerInfo(id).capabilities.includes(cap);
+/**
+ * Capabilities that end on a known date (UTC). OpenAI shuts every Speech API model (tts-1, tts-1-hd,
+ * gpt-4o-mini-tts and its snapshots) down on 6 Jan 2027, and its replacement is the Realtime API
+ * (openai@7.79.0 resources/audio/speech.d.ts), which this app doesn't use.
+ */
+const ENDS: Partial<Record<`${ProviderId}:${MediaCapability}`, number>> = {
+  'openai:speech': Date.UTC(2027, 0, 6),
+};
+
+/** Whether a provider can serve a capability now (PROVIDERS lists what it offers, minus what has ended). */
+export function supports(id: ProviderId, cap: MediaCapability, now: number = Date.now()): boolean {
+  const end = ENDS[`${id}:${cap}`];
+  return providerInfo(id).capabilities.includes(cap) && (end === undefined || now < end);
 }
 
 /** Overall deadline per capability (video ≤ 15 min). */

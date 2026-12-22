@@ -31,7 +31,8 @@ CV.onDraw((ctx, t) => {
 
 Frame pipeline (one engine frame): clock advances → `CV.after/every` timers → timelines → `update`
 handlers → [render] stage clear → `draw` handlers → your `requestAnimationFrame` callbacks → `post`
-handlers → FX post-processor → `overlay` handlers (on the display canvas) → frame-end hooks.
+handlers → FX post-processor → `overlay` handlers (on the display canvas: transitions, flashes/fades,
+your overlay drawings, then captions) → frame-end hooks.
 While paused nothing advances; a re-render (resize, stage change) runs only draw/post/overlay.
 
 ## Stage

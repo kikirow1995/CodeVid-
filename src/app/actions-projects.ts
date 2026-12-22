@@ -12,12 +12,13 @@ import {
   MAX_IMPORT_BYTES,
   PROJECT_FILE_SUFFIX,
   ProjectFileError,
-  decodeProjectFile,
   encodeProjectFile,
+  readProjectFile,
 } from './project-file';
 import { newProject } from './project-model';
+import { ProjectNotFoundError } from './projects';
 import { errorText } from './redact';
-import { isLiveRun, markInterrupted, cancelMediaFor, cancelProjectWork } from './run-registry';
+import { isLiveRun, markInterrupted, cancelMediaFor, cancelProjectWork, runsLiveElsewhere } from './run-registry';
 import { currentProject, projectList, route, runs, settings } from './state';
 
 export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
@@ -56,8 +57,13 @@ function freeTitle(wanted: string): string {
   return wanted;
 }
 
-/** Runs of the opened project from storage, merged with what is live in memory. */
-function mergeStoredRuns(projectId: ID, stored: RunState[]): RunState[] {
+/**
+ * Runs of the opened project from storage, merged with what is live in memory. Unfinished ones
+ * that no window is running were cut off by a closed app: they become 'Interrupted' (returned,
+ * to be saved). Those another window is running (`elsewhere`) are left out: that window shows
+ * and saves them, and this one would only show a frozen copy.
+ */
+function mergeStoredRuns(projectId: ID, stored: RunState[], elsewhere: ReadonlySet<ID> = new Set()): RunState[] {
   const live = runs.peek();
   const next: Record<ID, RunState> = {};
   for (const run of Object.values(live)) {
@@ -67,6 +73,7 @@ function mergeStoredRuns(projectId: ID, stored: RunState[]): RunState[] {
   const repaired: RunState[] = [];
   for (const run of stored) {
     if (next[run.id]) continue;
+    if (!TERMINAL.has(run.status) && elsewhere.has(run.id)) continue;
     if (!TERMINAL.has(run.status) && !isLiveRun(run.id)) {
       const fixed = markInterrupted(run);
       repaired.push(fixed);
@@ -136,7 +143,8 @@ export function projectActions(self: AppActions): ProjectActions {
         }
         currentProject.value = projects.get(id) ?? project;
         try {
-          const repaired = mergeStoredRuns(id, await storage.getRuns(id));
+          const [stored, elsewhere] = await Promise.all([storage.getRuns(id), runsLiveElsewhere()]);
+          const repaired = mergeStoredRuns(id, stored, elsewhere);
           for (const run of repaired) void projects.saveRun(run);
         } catch {
           // Run history is optional.
@@ -224,10 +232,13 @@ export function projectActions(self: AppActions): ProjectActions {
     },
 
     async writeFile(projectId, path, content) {
+      // Rejects instead of toasting: the editor must keep the user's draft when the write failed,
+      // and it shows the reason itself (see actions-types.ts).
       try {
         await getCoreServices().projects.writeFile(projectId, path, content);
       } catch (e) {
-        fail("Couldn't save the file", e);
+        if (e instanceof PathError || e instanceof ProjectNotFoundError) throw e;
+        throw new Error(`Couldn't save the file: ${errorText(e)}`);
       }
     },
 
@@ -351,7 +362,13 @@ export function projectActions(self: AppActions): ProjectActions {
         }
         const { blob, skipped } = await encodeProjectFile(project, (assetId) => storage.getBlob(id, assetId), { appVersion: __APP_VERSION__ });
         if (skipped.length) self.toast(`Left out ${skipped.length === 1 ? `“${skipped[0]}”` : `${skipped.length} assets`} that ${skipped.length === 1 ? "isn't" : "aren't"} ready.`, 'warn');
-        if (blob.size > LARGE_PROJECT_BYTES) self.toast(`This project file is ${formatBytes(blob.size)}; sharing it may take a while.`, 'warn');
+        if (blob.size > MAX_IMPORT_BYTES) {
+          self.toast(
+            `This project file is ${formatBytes(blob.size)}, more than CodeVid can import (${formatBytes(MAX_IMPORT_BYTES)}). Remove large assets you no longer need and export again to keep a backup you can restore.`,
+            'warn',
+            { timeoutMs: 12_000 },
+          );
+        } else if (blob.size > LARGE_PROJECT_BYTES) self.toast(`This project file is ${formatBytes(blob.size)}; sharing it may take a while.`, 'warn');
         await self.saveFile(blob, `${slugify(project.title)}${PROJECT_FILE_SUFFIX}`);
       } catch (e) {
         fail("Couldn't export the project", e);
@@ -367,14 +384,15 @@ export function projectActions(self: AppActions): ProjectActions {
       const id = newId();
       try {
         if (file.size > LARGE_PROJECT_BYTES) self.toast(`Importing ${formatBytes(file.size)}… this can take a moment.`, 'info');
-        const decoded = decodeProjectFile(await file.text());
-        for (const { meta, blob } of decoded.assets) await storage.putBlob(id, meta.id, blob);
+        // Streamed: each asset is stored as it is read, so the file never has to fit in memory
+        // (or in one string, which fails above ~512 MB).
+        const decoded = await readProjectFile(file, { onAsset: (meta, blob) => storage.putBlob(id, meta.id, blob) });
         const now = Date.now();
         const project: Project = {
           ...decoded.project,
           id,
           title: freeTitle(decoded.project.title),
-          assets: decoded.assets.map((a) => a.meta),
+          assets: decoded.assets,
           versions: [],
           createdAt: now,
           updatedAt: now,

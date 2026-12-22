@@ -152,7 +152,9 @@ async function awaitInteraction(env: ClientEnv, started: Interaction, label: str
       },
     );
   } catch (error) {
-    if (error instanceof ProviderError && (error.code === 'cancelled' || error.code === 'timeout')) cancelRemote(env, id);
+    // The app stops following a job that may still be running (a user cancel, the overall deadline, or a
+    // failure that outlasted poll()'s retries): stop it at Google too. One slow or failed check never gets here.
+    cancelRemote(env, id);
     throw error;
   }
 }

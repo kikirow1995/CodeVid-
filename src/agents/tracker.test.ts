@@ -66,6 +66,46 @@ describe('AgentTracker', () => {
     expect(tracker.state?.turns).toBe(4);
   });
 
+  it('keeps usage per model when a refusal fallback answers part of a session', () => {
+    const { store, tracker, events } = setup();
+    tracker.start();
+    const u = (input: number, output: number) => ({ input, output, cacheRead: 0, cacheWrite: 0 });
+    events.onUsage?.(u(1000, 100), 'claude-opus-5-5');
+    events.onUsage?.(u(300, 200), 'claude-opus-4-8'); // the fallback model's part of the turn
+    tracker.finishSession({ text: '', fullText: '', stopReason: 'end_turn', usage: u(1300, 300), turns: 1, modelUsed: 'claude-opus-4-8' } as AgentResult);
+    expect(Object.fromEntries(store.usageByModel())).toEqual({ 'claude-opus-5-5': u(1000, 100), 'claude-opus-4-8': u(300, 200) });
+    expect(store.get().usage).toEqual(u(1300, 300));
+    expect(store.agentUsageOf(tracker.id)).toEqual(u(1300, 300));
+
+    // Usage reported only at the end of a session is booked on the model that finished it; a
+    // session that reports less than was counted live takes the difference back.
+    tracker.start();
+    tracker.finishSession({ text: '', fullText: '', stopReason: 'end_turn', usage: u(50, 5), turns: 1, modelUsed: 'claude-opus-4-8' } as AgentResult);
+    expect(store.usageByModel().get('claude-opus-4-8')).toEqual(u(350, 205));
+    tracker.start();
+    events.onUsage?.(u(80, 8), 'claude-opus-5-5');
+    tracker.finishSession({ text: '', fullText: '', stopReason: 'end_turn', usage: u(60, 8), turns: 1, modelUsed: 'claude-opus-5-5' } as AgentResult);
+    expect(store.usageByModel().get('claude-opus-5-5')).toEqual(u(1060, 108));
+    expect(store.get().usage).toEqual(u(1410, 313));
+  });
+
+  it('books each request at its rate card: long Claude Haiku 5.5 prompts cost more', () => {
+    const { store, tracker, events } = setup();
+    tracker.start('claude-haiku-5-5');
+    const u = (input: number, output: number, cacheRead = 0) => ({ input, output, cacheRead, cacheWrite: 0 });
+    events.onUsage?.(u(20_000, 1_000), 'claude-haiku-5-5');
+    events.onUsage?.(u(30_000, 1_000, 90_000), 'claude-haiku-5-5'); // a 120K-token prompt
+    tracker.finishSession({ text: '', fullText: '', stopReason: 'end_turn', usage: u(50_000, 2_000, 90_000), turns: 2, modelUsed: 'claude-haiku-5-5' } as AgentResult);
+    store.addCallUsage('claude-haiku-5-5', u(500, 20));
+    expect(store.usageByRate()).toEqual(
+      expect.arrayContaining([
+        { model: 'claude-haiku-5-5', longPrompt: false, usage: u(20_500, 1_020) },
+        { model: 'claude-haiku-5-5', longPrompt: true, usage: u(30_000, 1_000, 90_000) },
+      ]),
+    );
+    expect(store.usageByModel().get('claude-haiku-5-5')).toEqual(u(50_500, 2_020, 90_000));
+  });
+
   it('hides thinking unless enabled and settles open calls', () => {
     const { tracker, events } = setup(false);
     tracker.start();

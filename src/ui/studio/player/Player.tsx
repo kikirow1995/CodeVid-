@@ -80,8 +80,8 @@ export function Player({ project, running }: { project: Project; running: boolea
       duration: s?.duration,
       errorCount,
       firstError: s?.errors[0]?.message ?? '',
-      usesAudio: !!s?.info?.uses.audio,
-      usesGame: !!s?.info?.uses.game,
+      usesAudio: !!s?.info?.uses?.audio,
+      usesGame: !!s?.info?.uses?.game,
       loadCount: s?.loadCount ?? 0,
       started: !!s?.info,
     };

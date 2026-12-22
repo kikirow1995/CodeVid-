@@ -30,7 +30,7 @@ export function searchShortcutsTool(env: ToolEnv): AgentTool {
       if (!query) throw new Error('query is empty: describe what you need.');
       const kinds = Array.isArray(input.kinds) ? input.kinds.filter((k): k is ShortcutKind => (SHORTCUT_KINDS as unknown[]).includes(k)) : undefined;
       const hits = await env.shortcuts.search(query, { ...(kinds?.length ? { kinds } : {}), limit: 8 });
-      if (!hits.length) return `No shortcuts match "${truncate(query, 80)}". Build it yourself — and if it turns out reusable, save it with save_shortcut.`;
+      if (!hits.length) return `No shortcuts match "${truncate(query, 80)}". Build it yourself${env.learning() ? ' — and if it turns out reusable, save it with save_shortcut' : ''}.`;
       const lines = hits.map((h) => `- [${h.kind}] ${h.name} — ${h.title}: ${truncate(h.whenToUse, 160)}${h.tags.length ? ` (${h.tags.slice(0, 6).join(', ')})` : ''}`);
       return `${lines.join('\n')}\nget_shortcut shows the full entry. Code shortcuts are called as CV.lib.<name>(…).`;
     },

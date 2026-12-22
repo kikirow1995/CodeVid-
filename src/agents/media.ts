@@ -67,6 +67,8 @@ const KIND: Record<MediaCapability, AssetKind> = { image: 'image', video: 'video
 export class MediaManager {
   private list: MediaJobView[] = [];
   private promises = new Map<string, Promise<void>>();
+  /** Starts past the limit checks whose asset is still being created (they count toward the limits). */
+  private starting = { total: 0, video: 0 };
 
   constructor(private readonly deps: MediaManagerDeps) {}
 
@@ -91,8 +93,9 @@ export class MediaManager {
     if (this.deps.signal.aborted) return { ok: false, error: 'The run was cancelled.' };
     if (!this.available(cap)) return { ok: false, error: `No ${cap} generator is connected. Use CV instead (${cap === 'image' || cap === 'video' ? 'draw it with CV.draw, shapes, particles or the 3D kit' : 'CV.audio.music/sfx/ambience or CV.voice'}).` };
     const limits = { total: this.deps.limits?.total ?? 16, video: this.deps.limits?.video ?? 4 };
-    if (this.list.length >= limits.total) return { ok: false, error: `This run has already started ${this.list.length} generations, the maximum. Reuse the assets you have.` };
-    if (cap === 'video' && this.list.filter((j) => j.capability === 'video').length >= limits.video) {
+    const started = this.list.length + this.starting.total;
+    if (started >= limits.total) return { ok: false, error: `This run has already started ${started} generations, the maximum. Reuse the assets you have.` };
+    if (cap === 'video' && this.list.filter((j) => j.capability === 'video').length + this.starting.video >= limits.video) {
       return { ok: false, error: `This run has already started ${limits.video} video generations, the maximum. Reuse those clips or animate stills with CV.` };
     }
 
@@ -107,6 +110,10 @@ export class MediaManager {
       pick = null;
     }
     const ext = extOf(name);
+    // Parallel tool calls start generations at once: hold the slot while the asset is created.
+    const video = cap === 'video' ? 1 : 0;
+    this.starting.total++;
+    this.starting.video += video;
     let asset: AssetMeta;
     try {
       asset = await this.deps.projects.createAsset(this.deps.projectId, {
@@ -121,6 +128,9 @@ export class MediaManager {
       });
     } catch (e) {
       return { ok: false, error: `Couldn't create the asset: ${friendlyError(e)}` };
+    } finally {
+      this.starting.total--;
+      this.starting.video -= video;
     }
 
     const job: MediaJobView = {

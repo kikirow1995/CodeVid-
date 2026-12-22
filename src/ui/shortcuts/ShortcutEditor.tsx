@@ -5,7 +5,7 @@ import { BookOpen, Braces, CodeXml, Heart, LayoutTemplate, Palette, TriangleExcl
 import type { Shortcut, ShortcutKind } from '../../types';
 import type { ShortcutDraft } from '../../services';
 import { actions } from '../../app/actions';
-import { Button, Field, TextArea, TextInput, cx, openSheet } from '../kit';
+import { Button, Field, TextArea, TextInput, cx, openSheet, useDiscardGuard } from '../kit';
 import { library } from './library-store';
 import { createShortcut, updateShortcut } from './shortcut-actions';
 import { draftFromShortcut, draftPatch, emptyDraft, parseTags, shortcutKindLabel, toCamelName, validateDraft, type DraftErrors } from './shortcut-utils';
@@ -62,6 +62,9 @@ function ShortcutEditor({ shortcut, kind, onDone }: { shortcut?: Shortcut; kind?
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const taken = useMemo(() => library.peek().filter((s) => s.id !== shortcut?.id).map((s) => s.name), [shortcut?.id]);
+  // Back / backdrop / drag would throw the edits away: ask first (picking a kind alone isn't worth asking).
+  const changed = Object.keys(draftPatch(original, { ...draft, tags: parseTags(tagsText) })).some((key) => key !== 'kind');
+  useDiscardGuard(changed || note.trim() !== '', editing ? 'Your changes to this shortcut will be lost.' : 'This shortcut hasn’t been saved yet.');
 
   const set = <K extends keyof ShortcutDraft>(key: K, value: ShortcutDraft[K]) => {
     setDraft((d) => {

@@ -11,14 +11,16 @@ import { ConnectStep } from './ConnectStep';
 import { FinishStep } from './FinishStep';
 import { clampStep, footerFor, isConnected, STEPS, type StepId } from './flow';
 import { MediaStep } from './MediaStep';
+import { useStepHistory } from './step-history';
 import { WelcomeStep } from './WelcomeStep';
 import './onboarding.css';
 
 const STEP_NAMES: Record<StepId, string> = { welcome: 'Welcome', connect: 'Connect Claude', media: 'Media providers', finish: 'Finish' };
 
 export function OnboardingScreen() {
-  const [index, setIndex] = useState(0);
-  const [direction, setDirection] = useState<'forward' | 'back'>('forward');
+  // Steps are history entries: the system back button goes back a step, not out of the app.
+  const steps = useStepHistory(STEPS.length);
+  const { index, direction } = steps;
   const [finishing, setFinishing] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const step = STEPS[index];
@@ -48,21 +50,23 @@ export function OnboardingScreen() {
   }, []);
 
   const go = (to: number) => {
-    const next = clampStep(to);
-    if (next === index) return;
+    if (clampStep(to) === index) return;
     tick('light');
-    setDirection(next > index ? 'forward' : 'back');
-    setIndex(next);
+    steps.go(to);
   };
 
   const finish = async () => {
     if (finishing) return;
     setFinishing(true);
     tick('success');
+    // Finishing replaces the onboarding entry with the next screen: drop the step entries first, so
+    // back from there doesn't walk into setup again.
+    await steps.unwind();
     await attempt(() => actions.completeOnboarding(), "Couldn't finish setting up");
     setFinishing(false);
     // completeOnboarding normally routes to Projects; make sure we never stay here.
     if (route.value.name === 'onboarding' && settings.value.onboarded) navigate({ name: 'projects' }, { replace: true });
+    else if (route.value.name === 'onboarding') steps.restore();
   };
 
   const primary = () => (step === 'finish' ? void finish() : go(index + 1));

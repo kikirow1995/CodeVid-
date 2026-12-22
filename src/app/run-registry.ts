@@ -20,6 +20,54 @@ export function getRunHandle(runId: ID): RunHandle | undefined {
 export function isLiveRun(runId: ID): boolean {
   return runHandles.has(runId);
 }
+
+// ── runs in other windows (tabs, installed app) of the same app ──
+
+const RUN_LOCK_PREFIX = 'codevid-run:';
+
+interface LockManagerLike {
+  request(name: string, callback: () => Promise<unknown>): Promise<unknown>;
+  query(): Promise<{ held?: { name?: string }[] }>;
+}
+
+function lockManager(): LockManagerLike | null {
+  const locks = typeof navigator === 'undefined' ? undefined : (navigator as { locks?: Partial<LockManagerLike> }).locks;
+  return locks && typeof locks.request === 'function' && typeof locks.query === 'function' ? (locks as LockManagerLike) : null;
+}
+
+/**
+ * Hold a Web Lock named after the run until `until` settles, so other windows can tell the run is
+ * alive (the browser releases it when this page closes, crashes or is discarded). No-op where
+ * Web Locks are unavailable.
+ */
+export function holdRunLock(runId: ID, until: Promise<unknown>): void {
+  const locks = lockManager();
+  if (!locks) return;
+  try {
+    void locks.request(RUN_LOCK_PREFIX + runId, () => until.then(() => undefined, () => undefined)).catch(() => undefined);
+  } catch {
+    // Best effort.
+  }
+}
+
+/** Ids of runs that another window of the app is running right now (empty when unknown). */
+export async function runsLiveElsewhere(): Promise<Set<ID>> {
+  const ids = new Set<ID>();
+  const locks = lockManager();
+  if (!locks) return ids;
+  try {
+    const { held = [] } = await locks.query();
+    for (const lock of held) {
+      const name = typeof lock?.name === 'string' ? lock.name : '';
+      if (!name.startsWith(RUN_LOCK_PREFIX)) continue;
+      const id = name.slice(RUN_LOCK_PREFIX.length);
+      if (!runHandles.has(id)) ids.add(id);
+    }
+  } catch {
+    // Unknown: treat every stored unfinished run as interrupted, as without Web Locks.
+  }
+  return ids;
+}
 /** Id of a run in flight on this project, if any. */
 export function liveRunOn(projectId: ID): ID | undefined {
   for (const [id, entry] of runHandles) if (entry.projectId === projectId) return id;
@@ -60,6 +108,22 @@ export function cancelAllWork(): void {
   for (const { handle } of runHandles.values()) safeCancel(handle);
   for (const { controller } of exportControllers.values()) controller.abort();
   for (const { controller } of mediaControllers.values()) controller.abort();
+}
+
+/** Resolves once every live run has settled (after cancelAllWork), or after `timeoutMs`. */
+export function settleAllWork(timeoutMs: number): Promise<void> {
+  const pending = [...runHandles.values()].map(({ handle }) => handle.done.then(
+    () => undefined,
+    () => undefined,
+  ));
+  if (!pending.length) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    void Promise.all(pending).then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 }
 
 function safeCancel(handle: RunHandle): void {

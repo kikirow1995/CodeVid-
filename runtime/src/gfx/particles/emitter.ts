@@ -20,6 +20,11 @@ export type EmitterOpts = Partial<ParticleOptions> &
 
 const PLACEMENT_KEYS = new Set(['x', 'y', 'layer', 'z', 'autoStart', 'scale', 'preset', 'alpha', 'rotation', 'visible']);
 
+/** `alpha` is the emitter node's opacity when a number, the particles' [start, end] ramp when an array. */
+function isPlacement(k: string, v: unknown): boolean {
+  return PLACEMENT_KEYS.has(k) && !(k === 'alpha' && Array.isArray(v));
+}
+
 function cloneOpts(base: Partial<FullOptions>): FullOptions {
   const o = { ...BASE_OPTIONS, ...base } as FullOptions;
   // fresh arrays/objects so live edits on one emitter never leak into presets or siblings
@@ -69,11 +74,11 @@ export class EmitterNode extends BaseNode implements Emitter {
       const p = (spec as EmitterOpts).preset;
       if (isPreset(p)) presetName = p;
       for (const [k, v] of Object.entries(spec)) {
-        if (PLACEMENT_KEYS.has(k)) (o as Record<string, unknown>)[k] ??= v;
+        if (isPlacement(k, v)) (o as Record<string, unknown>)[k] ??= v;
         else (overrides as Record<string, unknown>)[k] = v;
       }
     }
-    for (const [k, v] of Object.entries(o)) if (!PLACEMENT_KEYS.has(k)) (overrides as Record<string, unknown>)[k] = v;
+    for (const [k, v] of Object.entries(o)) if (!isPlacement(k, v)) (overrides as Record<string, unknown>)[k] = v;
     overrides = normalizeOverrides(overrides, gfx);
 
     const def = presetName ? PRESETS[presetName] : null;
@@ -99,8 +104,9 @@ export class EmitterNode extends BaseNode implements Emitter {
     this.y = num(o.y, screen ? 0 : st ? st.cy : 540);
     this.z = num(o.z, 0);
     if (o.scale !== undefined) this.scale = num(o.scale, 1);
-    if (o.alpha !== undefined) this.alpha = num(o.alpha, 1);
+    if (typeof o.alpha === 'number') this.alpha = num(o.alpha, 1);
     if (o.rotation !== undefined) this.rotation = num(o.rotation, 0);
+    if (typeof o.visible === 'boolean') this.visible = o.visible;
     const inGame = !!gfx.k.uses.game;
     // ambient weather/atmosphere sits above everything in the world; positional effects join the
     // world (camera) in games, and the fx layer (over CV.onDraw output) otherwise

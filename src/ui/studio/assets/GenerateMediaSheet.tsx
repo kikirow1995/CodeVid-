@@ -6,7 +6,7 @@ import type { MediaCapability, ProviderId } from '../../../types';
 import type { ProviderService, VoiceInfo } from '../../../services';
 import { getServices } from '../../../app/container';
 import { actions } from '../../../app/actions';
-import { Button, Field, Select, Slider, Spinner, TextArea, TextInput, cx, formatDuration } from '../../kit';
+import { Button, Field, Select, Slider, Spinner, TextArea, TextInput, closeAllSheets, cx, formatDuration, useDiscardGuard } from '../../kit';
 import { CAPABILITY_DURATION, CAPABILITY_LABELS, suggestAssetName, validateAssetName } from '../lib/asset-utils';
 import { errorMessage } from '../lib/safe';
 import './assets.css';
@@ -78,6 +78,10 @@ export function GenerateMediaSheet({ existingNames, initial, onDone }: Props) {
     if (r) setDuration((d) => Math.min(r[1], Math.max(r[0], d)));
   }, [cap]);
 
+  // Back / backdrop / drag would throw a typed prompt away: ask first.
+  const typed = (v: string, was = '') => v.trim() !== '' && v.trim() !== was.trim();
+  useDiscardGuard(typed(prompt, initial?.prompt) || typed(text, initial?.text) || (nameTouched && typed(name, initial?.name)), 'Your prompt will be lost.');
+
   // Keep the suggested name in step with the prompt until the user edits it.
   const suggested = suggestAssetName(cap === 'speech' ? text || prompt : prompt, cap, existingNames);
   const effectiveName = nameTouched ? name : suggested;
@@ -104,8 +108,10 @@ export function GenerateMediaSheet({ existingNames, initial, onDone }: Props) {
     });
   };
 
-  const openSettings = () => {
-    onDone(null);
+  // Settings is another screen, which closes every sheet anyway: close them first and navigate once
+  // their history entries are gone (navigating while this sheet's entry is being popped would be undone).
+  const openSettings = async () => {
+    await closeAllSheets();
     actions.navigate({ name: 'settings', section: 'providers' });
   };
 

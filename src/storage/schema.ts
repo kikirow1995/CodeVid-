@@ -5,7 +5,8 @@
  *   1 — settings, projects, summaries, blobs, shortcuts, runs (by project + start time), kv.
  */
 import type { DBSchema, IDBPDatabase, IDBPTransaction, StoreNames } from 'idb';
-import type { Project, ProjectSummary, RunState, Settings, Shortcut } from '../types';
+import type { StoredProject } from '../services';
+import type { ProjectSummary, RunState, Settings, Shortcut } from '../types';
 
 export const DB_NAME = 'codevid';
 export const DB_VERSION = 1;
@@ -21,10 +22,13 @@ export interface StoredBytes {
 
 export interface CodevidDB extends DBSchema {
   settings: { key: string; value: Settings };
-  /** Whole Project objects (versions capped). */
-  projects: { key: string; value: Project };
-  /** Lightweight rows for the project list, written with every project put (same transaction). */
-  summaries: { key: string; value: ProjectSummary };
+  /** Whole Project objects (versions capped) with their revision `rev` (counts saves). */
+  projects: { key: string; value: StoredProject };
+  /**
+   * Lightweight rows for the project list, written with every project put (same transaction).
+   * They repeat the project's `rev`, so a compare-and-set save reads this small row, not the project.
+   */
+  summaries: { key: string; value: ProjectSummary & { rev?: number } };
   /** Asset bytes keyed `${projectId}/${assetId}`. */
   blobs: { key: string; value: Blob | StoredBytes };
   shortcuts: { key: string; value: Shortcut };

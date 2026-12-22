@@ -2,6 +2,7 @@
 import { signal } from '@preact/signals';
 import { actions } from '../../app/actions';
 import { online, settings } from '../../app/state';
+import { closeAllSheets } from '../kit';
 import { attempt, notify, tick } from '../shell/guard';
 import { navigate, openStudio } from '../shell/navigation';
 import { choiceForDefaults, resolveKindChoice, titleFromPrompt, type KindChoiceId } from './kinds';
@@ -57,6 +58,8 @@ export async function createAndStart(prompt: string, choiceId: KindChoiceId): Pr
     // The draft now lives in the project's chat; don't offer it again.
     draftPrompt.value = '';
     draftChoice.value = null;
+    // From the Create sheet: let it close (and its history entry go) before the studio opens.
+    await closeAllSheets();
     await openStudio(project.id);
     const runId = await attempt(
       () => actions.startRun({ prompt: text, kind, aspect, style: defaults.style, durationSec: defaults.durationSec }),

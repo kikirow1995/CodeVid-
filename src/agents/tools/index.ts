@@ -27,7 +27,16 @@ export interface BuildToolsOptions {
 
 export function buildTools(env: ToolEnv, opts: BuildToolsOptions): AgentTool[] {
   if (opts.mode === 'light') return [...fileTools(env, { write: false }), searchShortcutsTool(env), getShortcutTool(env)];
-  const tools: AgentTool[] = [...fileTools(env, { write: true }), ...(opts.preview === false ? [] : [runPreviewTool(env)]), listAssetsTool(env), ...mediaTools(env), searchShortcutsTool(env), getShortcutTool(env), saveShortcutTool(env)];
+  const tools: AgentTool[] = [
+    ...fileTools(env, { write: true }),
+    ...(opts.preview === false ? [] : [runPreviewTool(env)]),
+    listAssetsTool(env),
+    ...mediaTools(env),
+    searchShortcutsTool(env),
+    getShortcutTool(env),
+    // Saving is learning: only when the user lets CodeVid learn from builds.
+    ...(env.learning() ? [saveShortcutTool(env)] : []),
+  ];
   if (opts.allowMeta) tools.push(setProjectMetaTool(env));
   return tools;
 }

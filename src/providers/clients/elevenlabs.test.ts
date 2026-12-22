@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderSettings } from '../../types';
 import type { FetchLike } from '../http';
 import { createProviderService } from '../service';
@@ -36,6 +36,19 @@ function setup(handler: (req: RecordedRequest) => Response, providers: Partial<P
 }
 
 const audio = () => bytesResponse(mp3Bytes(20), 'audio/mpeg');
+const MISSING_VOICES_READ = { detail: { status: 'missing_permissions', message: 'The API key you used is missing the permission voices_read.' } };
+
+/** ElevenLabs' Default (built-in) voices stop working after 31 Dec 2026: pin the clock on either side. */
+function at(iso: string) {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(iso));
+}
+const BEFORE_RETIREMENT = '2026-12-19T12:00:00Z';
+const AFTER_RETIREMENT = '2027-01-02T12:00:00Z';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('ElevenLabs speech', () => {
   it('matches a described voice from the account list and adds audio tags for v4', async () => {
@@ -70,11 +83,8 @@ describe('ElevenLabs speech', () => {
   });
 
   it('falls back to the built-in voices when the key cannot read voices', async () => {
-    const { service, calls } = setup((req) =>
-      req.url.includes('/v2/voices')
-        ? jsonResponse({ detail: { status: 'missing_permissions', message: 'The API key you used is missing the permission voices_read.' } }, 401)
-        : audio(),
-    );
+    at(BEFORE_RETIREMENT);
+    const { service, calls } = setup((req) => (req.url.includes('/v2/voices') ? jsonResponse(MISSING_VOICES_READ, 401) : audio()));
     const out = await service.generateSpeech({ name: 'x', prompt: '', text: 'Once upon a time.', voice: 'warm british narrator' }, contextWith());
     expect(calls[1]?.url).toContain('/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb?');
     expect(out.meta?.voiceName).toBe('George');
@@ -85,6 +95,60 @@ describe('ElevenLabs speech', () => {
       'https://api.elevenlabs.io/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb',
       'https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM',
     ]);
+  });
+
+  it('falls back instead of failing when the voice list is slow or the gateway answers 504', async () => {
+    at(BEFORE_RETIREMENT);
+    const { service, calls } = setup((req) => (req.url.includes('/v2/voices') ? new Response('Gateway Timeout', { status: 504 }) : audio()));
+    const out = await service.generateSpeech({ name: 'x', prompt: '', text: 'Hello.' }, contextWith());
+    expect(out.meta?.voiceName).toBe('George');
+    expect(calls.map((c) => c.url.split('?')[0])).toEqual(['https://api.elevenlabs.io/v2/voices', 'https://api.elevenlabs.io/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb']);
+  });
+
+  it('explains a built-in voice the account does not have instead of a bare "not found"', async () => {
+    at(BEFORE_RETIREMENT);
+    // Accounts created since March 2026 never had ElevenLabs' Default voices.
+    const { service } = setup((req) =>
+      req.url.includes('/v2/voices')
+        ? jsonResponse(MISSING_VOICES_READ, 401)
+        : jsonResponse({ detail: { status: 'voice_not_found', message: 'A voice with the voice_id JBFqnCBsd6RMkjVDRZzb was not found.' } }, 404),
+    );
+    const error = await service.generateSpeech({ name: 'x', prompt: '', text: 'Hello.' }, contextWith()).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'invalid', provider: 'elevenlabs', status: 404 });
+    expect((error as Error).message).toContain('Voices: Read');
+  });
+
+  it('stops guessing built-in voices once ElevenLabs has retired them', async () => {
+    at(AFTER_RETIREMENT);
+    const { service, calls } = setup((req) => (req.url.includes('/v2/voices') ? jsonResponse(MISSING_VOICES_READ, 401) : audio()));
+    const error = await service.generateSpeech({ name: 'x', prompt: '', text: 'Hello.', voice: 'warm female narrator' }, contextWith()).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'auth', provider: 'elevenlabs' });
+    expect((error as Error).message).toContain('Voices: Read');
+    expect(calls.every((c) => c.url.includes('/v2/voices'))).toBe(true);
+
+    // An explicit voice id needs no list.
+    const out = await service.generateSpeech({ name: 'y', prompt: '', text: 'Hello.', voice: 'ZZZZZZZZZZ0123456789' }, contextWith());
+    expect(out.meta?.voice).toBe('ZZZZZZZZZZ0123456789');
+    expect(calls.at(-1)?.url).toContain('/v1/text-to-speech/ZZZZZZZZZZ0123456789?');
+  });
+
+  it('does not substitute built-in voices for an account whose list is empty', async () => {
+    at(BEFORE_RETIREMENT);
+    const { service, calls } = setup((req) => (req.url.includes('/v2/voices') ? jsonResponse({ voices: [], has_more: false }) : audio()));
+    const error = await service.generateSpeech({ name: 'x', prompt: '', text: 'Hello.' }, contextWith()).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'invalid', provider: 'elevenlabs' });
+    expect((error as Error).message).toMatch(/no voices/i);
+    expect(calls.some((c) => c.url.includes('/text-to-speech/'))).toBe(false);
+    expect(await service.listVoices('elevenlabs')).toEqual([]);
+  });
+
+  it('fails a line on a voice-list blip after the retirement, unless the voice is an explicit id', async () => {
+    at(AFTER_RETIREMENT);
+    const { service, calls } = setup((req) => (req.url.includes('/v2/voices') ? new Response('Gateway Timeout', { status: 504 }) : audio()));
+    await expect(service.generateSpeech({ name: 'x', prompt: '', text: 'Hello.' }, contextWith())).rejects.toMatchObject({ provider: 'elevenlabs' });
+    expect(calls.some((c) => c.url.includes('/text-to-speech/'))).toBe(false);
+    const out = await service.generateSpeech({ name: 'y', prompt: '', text: 'Hello.', voice: 'ZZZZZZZZZZ0123456789' }, contextWith());
+    expect(out.meta?.voice).toBe('ZZZZZZZZZZ0123456789');
   });
 
   it('does not add audio tags for models that would read them aloud', async () => {
@@ -151,13 +215,20 @@ describe('ElevenLabs voices and key checks', () => {
     });
   });
 
-  it('accepts restricted keys that lack the voices permission', async () => {
-    const { service } = setup(() =>
-      jsonResponse({ detail: { status: 'missing_permissions', message: 'The API key you used is missing the permission voices_read.' } }, 401),
-    );
+  it('accepts restricted keys that lack the voices permission, saying voice-overs need it', async () => {
+    const { service } = setup(() => jsonResponse(MISSING_VOICES_READ, 401));
     const result = await service.testKey('elevenlabs', KEY);
     expect(result.ok).toBe(true);
     expect(result.message).toContain('Voices: Read');
+    expect(result.message).toMatch(/voice-overs need it/);
+  });
+
+  it('offers the built-in voices only while ElevenLabs still serves them', async () => {
+    const { service } = setup(() => jsonResponse(MISSING_VOICES_READ, 401), { keys: {} });
+    at(BEFORE_RETIREMENT);
+    expect((await service.listVoices('elevenlabs'))[0]?.name).toBe('George');
+    at(AFTER_RETIREMENT);
+    expect(await service.listVoices('elevenlabs')).toEqual([]);
   });
 
   it('reports invalid keys with where to get a new one', async () => {

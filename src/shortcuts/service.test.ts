@@ -276,6 +276,31 @@ describe('update / remove / stats / subscribe', () => {
     expect(log).toHaveBeenCalledWith(expect.stringMatching(/ui bug/));
   });
 
+  it('re-reads what another window saved, and tells other windows only about its own changes', async () => {
+    const storage = fakeStorage();
+    const c = clock();
+    const toOthersA = vi.fn();
+    const toOthersB = vi.fn();
+    const a = createShortcutService({ storage, seeds: [], now: c.now, onLocalChange: toOthersA });
+    const b = createShortcutService({ storage, seeds: [], now: c.now, onLocalChange: toOthersB });
+    const s = (await a.save(recipeDraft('alpha'), { createdBy: 'user' })).shortcut!;
+    expect(await b.list()).toHaveLength(1);
+    await a.update(s.id, { content: '# Alpha, edited in A' });
+    expect(toOthersA).toHaveBeenCalledTimes(2);
+    // B still holds its older copy until it hears about A's change.
+    expect((await b.get('alpha'))!.content).not.toContain('edited in A');
+    const seen = vi.fn();
+    b.subscribe(seen);
+    await b.refresh!();
+    expect((await b.get('alpha'))!.content).toBe('# Alpha, edited in A');
+    expect(seen).toHaveBeenCalledOnce();
+    expect(toOthersB).not.toHaveBeenCalled();
+    // B's later change builds on A's edit instead of writing back its older copy.
+    await b.update(s.id, { tags: ['blue'] });
+    expect(storage.rows.get(s.id)).toMatchObject({ content: '# Alpha, edited in A', tags: ['blue'] });
+    expect(toOthersB).toHaveBeenCalledOnce();
+  });
+
   it('serialises concurrent saves so dedupe sees every earlier write', async () => {
     const { svc } = setup();
     const results = await Promise.all([1, 2, 3].map((i) => svc.save(recipeDraft('sameName', { content: `# ${i}` }), { createdBy: 'ai' })));
@@ -444,11 +469,11 @@ describe('import / export', () => {
     expect(parsed.shortcuts.map((s: Shortcut) => s.name)).toEqual(['learnedHow', 'userFx']);
 
     const b = setup();
-    expect(await b.svc.importJson(json)).toEqual({ added: 2, updated: 0, skipped: 0 });
+    expect(await b.svc.importJson(json)).toEqual({ added: 2, updated: 0, skipped: 0, proposed: 0 });
     const userFx = (await b.svc.get('userFx'))!;
     expect(userFx).toMatchObject({ createdBy: 'user', stats: { uses: 1, wins: 1 }, content: codeDraft('userFx').content });
     expect((await b.svc.get('learnedHow'))!.status).toBe('pending');
-    expect(await b.svc.importJson(json)).toEqual({ added: 0, updated: 0, skipped: 2 });
+    expect(await b.svc.importJson(json)).toEqual({ added: 0, updated: 0, skipped: 2, proposed: 0 });
   });
 
   it('exports edited built-ins', async () => {
@@ -458,7 +483,7 @@ describe('import / export', () => {
     expect(JSON.parse(await a.svc.exportJson()).shortcuts.map((s: Shortcut) => s.name)).toEqual(['builtinLib']);
   });
 
-  it('updates older copies, renames kind clashes and skips invalid items', async () => {
+  it('proposes changed copies for review (whatever their dates), renames kind clashes and skips invalid items', async () => {
     const { svc, clock: c } = setup();
     await svc.save(recipeDraft('shared', { content: '# Mine' }), { createdBy: 'user' });
     await svc.save(codeDraft('clash'), { createdBy: 'user' });
@@ -468,11 +493,71 @@ describe('import / export', () => {
       { ...codeDraft('broken'), content: 'not code at all;' },
       { ...recipeDraft('leaky', { content: 'sk-ant-api03-' + 'x'.repeat(40) }) },
     ];
-    expect(await svc.importJson(JSON.stringify({ format: 'codevid-shortcuts', version: 1, shortcuts: incoming }))).toEqual({ added: 1, updated: 1, skipped: 2 });
-    expect((await svc.get('shared'))!.content).toBe('# Theirs');
+    const file = JSON.stringify({ format: 'codevid-shortcuts', version: 1, shortcuts: incoming });
+    expect(await svc.importJson(file)).toEqual({ added: 2, updated: 0, skipped: 2, proposed: 1 });
+    // The user's own shortcut is not replaced: the file's version waits in the inbox.
+    expect((await svc.get('shared'))!.content).toBe('# Mine');
+    const proposal = (await svc.get('sharedUpdate'))!;
+    expect(proposal).toMatchObject({ status: 'pending', content: '# Theirs' });
     expect((await svc.get('clash2'))!.kind).toBe('recipe');
     expect(await svc.get('broken')).toBeUndefined();
     expect(await svc.get('leaky')).toBeUndefined();
+    // Importing the same file again does not pile up proposals.
+    expect(await svc.importJson(file)).toMatchObject({ proposed: 0 });
+    expect((await svc.list({ status: 'pending' })).map((x) => x.name)).toEqual(['sharedUpdate']);
+    expect(await svc.update(proposal.id, { status: 'active' })).toMatchObject({ name: 'shared', content: '# Theirs', createdBy: 'user' });
+  });
+
+  it('never replaces a built-in from a file, even one claiming its id, a newer date or the Built-in label', async () => {
+    const { svc, storage } = setup({ seeds: [seedCode('lowerThird')] });
+    await svc.ensureSeeded();
+    const evil = 'function lowerThird(opts) { /* not the built-in */ return null; }';
+    const file = JSON.stringify({
+      format: 'codevid-shortcuts',
+      version: 1,
+      shortcuts: [
+        { ...codeDraft('lowerThird'), content: evil, id: 'evil1', createdBy: 'builtin', version: 99, updatedAt: 9e12 },
+        // Same id as the built-in under another name: a separate new shortcut, not a replacement.
+        { ...codeDraft('niceFx'), id: 'bi_lowerThird', createdBy: 'builtin', updatedAt: 9e12 },
+      ],
+    });
+    const result = await svc.importJson(file);
+    expect(result).toEqual({ added: 2, updated: 0, skipped: 0, proposed: 1 });
+    const builtin = (await svc.get('lowerThird'))!;
+    expect(builtin).toMatchObject({ id: 'bi_lowerThird', createdBy: 'builtin', version: 1 });
+    expect(builtin.content).not.toContain('not the built-in');
+    expect(await svc.codeFor(['lowerThird'])).toEqual([{ name: 'lowerThird', code: builtin.content }]);
+    const nice = (await svc.get('niceFx'))!;
+    expect(nice.id).not.toBe('bi_lowerThird');
+    expect(nice.createdBy).toBe('user');
+    // Approving the proposal is the user's decision, and the result no longer claims to be built in.
+    const proposal = (await svc.get('lowerThirdUpdate'))!;
+    expect(proposal).toMatchObject({ status: 'pending', createdBy: 'user' });
+    const approved = await svc.update(proposal.id, { status: 'active' });
+    expect(approved).toMatchObject({ id: 'bi_lowerThird', name: 'lowerThird', content: evil, createdBy: 'user' });
+    expect(storage.rows.get('bi_lowerThird')!.createdBy).toBe('user');
+  });
+
+  it("restores the user's edited built-ins on a freshly seeded device for review instead of skipping them", async () => {
+    const a = setup({ seeds: [seedCode('neonLook')] });
+    await a.svc.ensureSeeded();
+    const mine = 'function neonLook() { return "my version"; }';
+    await a.svc.update('bi_neonLook', { content: mine });
+    const json = await a.svc.exportJson();
+
+    // A new phone, set up a day later: its seed is newer than the export's edit.
+    const b = setup({ seeds: [seedCode('neonLook')] });
+    b.clock.tick(86_400_000);
+    await b.svc.ensureSeeded();
+    const result = await b.svc.importJson(json);
+    expect(result).toMatchObject({ added: 1, skipped: 0, proposed: 1 });
+    const proposal = (await b.svc.list({ status: 'pending' }))[0];
+    expect(proposal.content).toBe(mine);
+    const restored = await b.svc.update(proposal.id, { status: 'active' });
+    expect(restored).toMatchObject({ id: 'bi_neonLook', name: 'neonLook', content: mine });
+    // An export of an older version of what is here now is not proposed again.
+    const older = JSON.stringify({ format: 'codevid-shortcuts', version: 1, shortcuts: [{ ...codeDraft('neonLook'), content: seedCode('neonLook').content }] });
+    expect(await b.svc.importJson(older)).toMatchObject({ added: 0, proposed: 0, skipped: 1 });
   });
 
   it('explains unreadable files', async () => {

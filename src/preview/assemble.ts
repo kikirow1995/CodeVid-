@@ -13,10 +13,15 @@
  * must still run after the markup exists. Every inlined script ends with `//# sourceURL=<path>` and is
  * escaped with escapeInlineScript. Missing project files referenced by index.html become a
  * console message in the frame (visible to QA) instead of a silent CSP-blocked request.
+ *
+ * The project's own JS (files, inline index.html scripts, CV.lib code) runs with a guard call in
+ * every loop body, and the guard is installed first in <head> (see loop-guard.ts): an endless loop
+ * in the frame would otherwise freeze the app, which shares the frame's thread.
  */
 import { escapeInlineScript } from '../../runtime/src/bridge-protocol';
 import { escapeHtml, serializeAttrs, type HtmlAttr } from './html';
 import { parseIndexHtml, type IndexSegment, type ParsedIndexHtml } from './index-html';
+import { instrumentLoops, loopGuardScript } from './loop-guard';
 import {
   ALLOWED_SCRIPT_HOSTS,
   compareCodePoints,
@@ -41,6 +46,11 @@ export interface AssembleInput {
   bodyEpilogue?: string;
   /** Warnings logged in the frame's console right after the runtime loads. */
   notices?: readonly string[];
+  /**
+   * Install the loop guard and guard the project's loops (default true). Only the standalone
+   * export leaves it out: it plays in a tab of its own, where it cannot freeze the app.
+   */
+  loopGuard?: boolean;
 }
 
 /** A piece of JS that ended up in the document, for syntax checking. */
@@ -98,10 +108,11 @@ export function libSourceUrl(name: string): string {
   return `lib/${name.replace(/[^\w$.-]/g, '_')}.js`;
 }
 
-/** `<script>try{CV.lib.define("name",(CODE))}catch(e){console.error("[CV.lib name]",e)}</script>` */
-export function libTag(name: string, code: string): string {
+/** `<script>try{CV.lib.define("name",(CODE))}catch(e){console.error("[CV.lib name]",e)}</script>` (loops guarded unless `guard` is false). */
+export function libTag(name: string, code: string, guard = true): string {
   const js = `try{CV.lib.define(${jsString(name)},(${normalizeLibCode(code)}\n))}catch(e){console.error(${jsString(`[CV.lib ${name}]`)},e)}`;
-  return scriptTag(js, libSourceUrl(name));
+  const file = libSourceUrl(name);
+  return scriptTag(guard ? instrumentLoops(js, { file }) : js, file);
 }
 
 const attrOf = (attrs: HtmlAttr[], name: string) => attrs.find((a) => a.name === name)?.value ?? undefined;
@@ -111,6 +122,8 @@ const EMPTY_INDEX: ParsedIndexHtml = { head: [], body: [], bodyAttrs: '' };
 
 export function assembleDocument(input: AssembleInput): AssembleOutput {
   const { files } = input;
+  const guard = input.loopGuard !== false;
+  const guarded = (code: string, opts: Parameters<typeof instrumentLoops>[1]) => (guard ? instrumentLoops(code, opts) : code);
   const scripts: InlinedScript[] = [];
   const queued = new Set<string>();
   const referenced = new Set<string>();
@@ -126,7 +139,7 @@ export function assembleDocument(input: AssembleInput): AssembleOutput {
       queued.add(path);
       scripts.push({ file: path, code, module, lineOffset: 0, columnOffset: 0 });
     }
-    return scriptTag(code, path, attrs);
+    return scriptTag(guarded(code, { file: path, module }), path, attrs);
   };
 
   /** Render one index.html segment; `main` marks an in-place main.js reference. */
@@ -176,6 +189,11 @@ export function assembleDocument(input: AssembleInput): AssembleOutput {
     }
     if (JS_TYPES.has(type) && seg.code.trim()) {
       scripts.push({ file: 'index.html', code: seg.code, module, lineOffset: seg.line - 1, columnOffset: seg.column });
+      const code = guarded(seg.code, { file: 'index.html', module, lineOffset: seg.line - 1 });
+      if (code !== seg.code) {
+        const after = seg.codeOffset + seg.code.length;
+        return { html: seg.text.slice(0, seg.codeOffset) + code + seg.text.slice(after), main: false };
+      }
     }
     return { html: seg.selfClosed ? '' : seg.text, main: false };
   };
@@ -195,7 +213,7 @@ export function assembleDocument(input: AssembleInput): AssembleOutput {
     const lines = code.split('\n');
     const end = { line: lines.length, column: lines[lines.length - 1].length + 1 };
     scripts.push({ file: libSourceUrl(l.name), code: `(${code}\n)`, module: false, lineOffset: 0, columnOffset: -1, end });
-    return libTag(l.name, l.code);
+    return libTag(l.name, l.code, guard);
   });
 
   const mainAt = bodyParts.findIndex((p) => p.main);
@@ -215,6 +233,7 @@ export function assembleDocument(input: AssembleInput): AssembleOutput {
     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">',
     `<title>${escapeHtml(input.title.trim() || 'CodeVid')}</title>`,
     `<style>${BASE_STYLE}</style>`,
+    guard ? scriptTag(loopGuardScript(), 'codevid-loop-guard.js') : '',
     input.headPrelude ?? '',
     scriptTag(bundles.core, 'codevid.js'),
     bundles.three !== undefined ? scriptTag(bundles.three, 'codevid-3d.js') : '',

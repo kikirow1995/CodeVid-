@@ -70,14 +70,24 @@ export async function loadStartImage(ctx: MediaContext, name: string, provider: 
 export async function shrinkImage(image: LoadedImage): Promise<LoadedImage> {
   const size = imageSize(image.bytes);
   const tooBig = image.bytes.length > SHRINK_BYTES || (size !== null && Math.max(size.width, size.height) > SHRINK_EDGE);
-  if (!tooBig || typeof createImageBitmap !== 'function') return image;
+  if (!tooBig) return image;
+  // PNG/WebP may carry transparency; keep it. Photos go to JPEG.
+  return (await reencode(image, image.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png', TARGET_EDGE)) ?? image;
+}
+
+/** The image (a GIF's first frame, say) as a PNG, for providers that don't take its format. Browser-only. */
+export async function toPng(image: LoadedImage): Promise<LoadedImage | undefined> {
+  return image.mime === 'image/png' ? image : reencode(image, 'image/png');
+}
+
+/** Draws the image on a canvas (scaled to fit maxEdge) and encodes it; undefined where that isn't possible. */
+async function reencode(image: LoadedImage, type: 'image/png' | 'image/jpeg', maxEdge = Infinity): Promise<LoadedImage | undefined> {
+  if (typeof createImageBitmap !== 'function') return undefined;
   try {
     const bitmap = await createImageBitmap(new Blob([image.bytes], { type: image.mime }));
-    const scale = Math.min(1, TARGET_EDGE / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
     const width = Math.max(1, Math.round(bitmap.width * scale));
     const height = Math.max(1, Math.round(bitmap.height * scale));
-    // PNG/WebP may carry transparency; keep it. Photos go to JPEG.
-    const type = image.mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
     let blob: Blob | null = null;
     if (typeof OffscreenCanvas !== 'undefined') {
       const canvas = new OffscreenCanvas(width, height);
@@ -91,9 +101,9 @@ export async function shrinkImage(image: LoadedImage): Promise<LoadedImage> {
       blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.92));
     }
     bitmap.close();
-    if (!blob || blob.size === 0) return image;
+    if (!blob || blob.size === 0) return undefined;
     return { name: image.name, bytes: await blobToBytes(blob), mime: type };
   } catch {
-    return image;
+    return undefined;
   }
 }

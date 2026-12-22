@@ -127,7 +127,7 @@
   vertical-align: 2px;
 }
 .sc-count--accent {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 

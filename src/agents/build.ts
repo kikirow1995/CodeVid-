@@ -152,6 +152,11 @@ export async function buildTeam(rc: RunContext): Promise<void> {
       return { task, report: res.ok ? res.text : `${res.text}\n\n(This task stopped early: ${res.error ?? 'unknown error'})`.trim(), status: res.ok ? 'done' : 'error' };
     },
     onError: (task, e) => {
+      if (isCancelled(e)) {
+        // Stopped on its own while the run goes on: not a failure of the agent.
+        trackers.get(task.id)?.setStatus('cancelled');
+        return { task, report: 'This task was stopped before it finished.', status: 'error' };
+      }
       const why = scrubSecrets(friendlyError(e), rc.secrets());
       trackers.get(task.id)?.setStatus('error', why);
       return { task, report: `This task failed: ${why}`, status: 'error' };

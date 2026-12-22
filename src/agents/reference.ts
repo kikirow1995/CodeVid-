@@ -47,7 +47,10 @@ const NOT_FOR_AGENTS = new Set(['recorder.md', 'export.md', 'harness.md', 'statu
 
 /**
  * Relevance rank for a doc (lower = more important; undefined = leave out).
- * README.md is the master reference; module docs follow what the piece needs.
+ * README.md is the master reference; module docs follow what the piece needs. The guide for the
+ * kind of piece comes right after it, ahead of core.md: the compact reference (Claude-account mode)
+ * often has room for only one more doc, and README's golden rules and api.ts already carry core's
+ * essentials, while the game, 3D and movie conventions live only in their guides.
  */
 export function docRank(name: string, n: ReferenceNeeds): number | undefined {
   const lower = name.toLowerCase();
@@ -59,11 +62,11 @@ export function docRank(name: string, n: ReferenceNeeds): number | undefined {
     case 'core.md':
       return 1;
     case 'game.md':
-      return n.kind === 'game' || n.needs.game ? 1 : undefined;
+      return n.kind === 'game' ? 0.5 : n.needs.game ? 1 : undefined;
     case 'three.md':
-      return n.kind === 'environment' || n.needs.threeD ? 1 : undefined;
+      return n.kind === 'environment' ? 0.5 : n.needs.threeD ? 1 : undefined;
     case 'movie.md':
-      return n.kind === 'movie' ? 1 : n.needs.voice ? 6 : undefined;
+      return n.kind === 'movie' ? 0.5 : n.needs.voice ? 6 : undefined;
     case 'gfx.md':
       return n.kind === 'environment' ? 5 : 2;
     case 'audio.md':

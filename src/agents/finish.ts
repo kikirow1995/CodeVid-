@@ -10,7 +10,7 @@ import { modelOfFamilies, resolveEffort } from './models';
 import type { RunStore } from './run-store';
 import { currentProject, type RunContext } from './run-context';
 import { scrubSecrets } from './secrets';
-import { friendlyError, isCancelled, listJoin, truncate, withTimeout } from './util';
+import { friendlyError, listJoin, truncate, withTimeout } from './util';
 
 const KIND_NOUN: Record<RunDecision['kind'], string> = {
   video: 'video',
@@ -82,9 +82,9 @@ export function versionLabel(prompt: string): string {
 export function costOf(store: RunStore, rc: Pick<RunContext, 'models' | 'caps'>): number | undefined {
   if (!rc.caps.usageReporting) return undefined;
   let total = 0;
-  for (const [model, usage] of store.usageByModel()) {
+  for (const { model, longPrompt, usage } of store.usageByRate()) {
     if (!usage.input && !usage.output && !usage.cacheRead && !usage.cacheWrite) continue;
-    const c = estimateCostUsd(model, usage, rc.models);
+    const c = estimateCostUsd(model, usage, rc.models, { longPrompt });
     if (c === undefined) return undefined;
     total += c;
   }
@@ -129,7 +129,9 @@ async function quickTitle(rc: RunContext): Promise<string | undefined> {
         model,
         effort: resolveEffort(rc.models, model, 'low', rc.caps.efforts),
         prompt: `Give this ${KIND_NOUN[rc.decision.kind]} a short, evocative title of two to five words. The request was:\n"${truncate(rc.request.prompt, 600)}"\nAnswer with the title only.`,
-        maxTokens: 40,
+        // A few words, plus room for the thinking current models may do anyway (it counts toward
+        // the cap; `thinking: false` only stops asking for it).
+        maxTokens: 1_024,
         thinking: false,
         signal,
       }),
@@ -137,8 +139,8 @@ async function quickTitle(rc: RunContext): Promise<string | undefined> {
     rc.store.addCallUsage(res.modelUsed || model, res.usage);
     const line = (res.text.split('\n').find((l) => l.trim()) ?? '').trim().replace(/^(title:\s*)/i, '').replace(/^["'“”‘’*#\s]+|["'“”‘’*.\s]+$/g, '');
     return line.length >= 2 && line.length <= 60 ? line : undefined;
-  } catch (e) {
-    if (isCancelled(e, rc.signal)) throw e;
+  } catch {
+    // Failed, timed out or stopped: the heuristic title will do (a Stop doesn't undo a finished build).
     return undefined;
   }
 }
@@ -200,7 +202,10 @@ export function finalMessage(rc: RunContext): string {
   return scrubSecrets([note, ...extras].join('\n\n'), rc.secrets());
 }
 
-/** Snapshot, thumbnail, name, final message. Each step is best effort. */
+/**
+ * Snapshot, thumbnail, name, final message. Each step is best effort, and a Stop no longer
+ * interrupts them: the build is complete and its version saved, so the run still ends with its reply.
+ */
 export async function finishRun(rc: RunContext): Promise<string> {
   await snapshotRun(rc);
   await updateThumbnail(rc).catch(() => undefined);

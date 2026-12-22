@@ -28,7 +28,7 @@ const PRICING: Record<string, Pricing> = {
   'claude-sonnet-5-5': price(2, 10, 0.1),
   'claude-sonnet-5': price(2, 10, 0.2),
   'claude-sonnet-4-6': price(3, 15, 0.3),
-  // Prompts up to 100K tokens; longer prompts cost $0.50 / $2.50.
+  // Prompts up to 100K tokens; longer prompts are billed at LONG_PROMPT_PRICING.
   'claude-haiku-5-5': price(0.1, 0.5, 0.01),
   'claude-haiku-4-5': price(1, 5, 0.1),
 };
@@ -40,6 +40,19 @@ function price(input: number, output: number, cacheRead: number): Pricing {
 export function pricingFor(modelId: string): Pricing | undefined {
   const p = PRICING[modelId] ?? PRICING[baseModelId(modelId)];
   return p ? { ...p } : undefined;
+}
+
+/**
+ * Rate cards chosen by prompt length: a request whose prompt (input, cache reads and cache writes)
+ * is longer than `above` tokens is billed at `pricing` for the whole request.
+ */
+const LONG_PROMPT_PRICING: Record<string, { above: number; pricing: Pricing }> = {
+  'claude-haiku-5-5': { above: 100_000, pricing: price(0.5, 2.5, 0.05) },
+};
+
+export function longPromptPricingFor(modelId: string): { above: number; pricing: Pricing } | undefined {
+  const p = LONG_PROMPT_PRICING[modelId] ?? LONG_PROMPT_PRICING[baseModelId(modelId)];
+  return p ? { above: p.above, pricing: { ...p.pricing } } : undefined;
 }
 
 /**

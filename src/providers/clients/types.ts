@@ -27,7 +27,10 @@ export interface ClientEnv {
   progress(fraction: number | undefined, message: string): void;
   /** Non-fatal notes for the caller (skipped references, substituted models). */
   warnings: string[];
-  /** The provider's voices (live list where there is an API, cached by the service). */
+  /**
+   * The provider's voices (live list where there is an API, cached by the service). Throws when that list
+   * can't be read and there are no built-in voices to stand in (ElevenLabs from 1 Jan 2027).
+   */
   voices(): Promise<VoiceProfile[]>;
 }
 

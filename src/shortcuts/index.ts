@@ -19,6 +19,8 @@ export interface ShortcutServiceDeps {
   now?: ShortcutServiceOptions['now'];
   runtimeCheckMs?: number;
   log?: ShortcutServiceOptions['log'];
+  /** Called after each change made through this service (not after refresh()): tell other windows. */
+  onLocalChange?: () => void;
 }
 
 export function createShortcutService(deps: ShortcutServiceDeps): ShortcutService {

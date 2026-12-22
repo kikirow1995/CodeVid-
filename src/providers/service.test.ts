@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderSettings, Settings } from '../types';
 import type { FetchLike } from './http';
 import { createProviderService, type ProviderServiceOptions } from './service';
@@ -29,6 +29,16 @@ function setup(
 }
 
 const openaiImage = () => jsonResponse({ data: [{ b64_json: toBase64(pngBytes(16, 16)) }] });
+
+/** Pins the clock: ElevenLabs' built-in voices end on 31 Dec 2026, OpenAI's speech models on 6 Jan 2027. */
+function at(iso: string) {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(iso));
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('pick()', () => {
   it('returns null when nothing is configured', () => {
@@ -72,7 +82,27 @@ describe('pick()', () => {
     expect(service.isAvailable('sound')).toBe(false);
   });
 
+  it('stops offering OpenAI speech once OpenAI shuts its Speech API models down (6 Jan 2027)', async () => {
+    const openaiOnly = setup({ keys: { openai: KEYS.openai } }, () => bytesResponse(mp3Bytes(10), 'audio/mpeg'));
+    at('2027-01-05T23:59:00Z');
+    expect(openaiOnly.service.pick('speech')).toEqual({ provider: 'openai', model: 'gpt-4o-mini-tts' });
+    at('2027-01-06T00:00:00Z');
+    expect(openaiOnly.service.pick('speech')).toBeNull();
+    expect(openaiOnly.service.isAvailable('speech')).toBe(false);
+    expect(openaiOnly.service.pick('image')?.provider).toBe('openai');
+    await expect(openaiOnly.service.generateSpeech({ name: 'a', prompt: '', text: 'Hi', provider: 'openai', model: 'gpt-4o-mini-tts' }, contextWith())).rejects.toMatchObject({
+      code: 'no_provider',
+      message: 'No provider for voice-over is set up. Add an ElevenLabs, Google Gemini or fal.ai key in Settings → Providers.',
+    });
+    expect(openaiOnly.calls).toHaveLength(0);
+
+    // A preference for OpenAI speech fails over to another configured provider.
+    const both = setup({ keys: { openai: KEYS.openai, gemini: KEYS.gemini }, preferred: { speech: 'openai' } });
+    expect(both.service.pick('speech')?.provider).toBe('gemini');
+  });
+
   it('reads settings on every call', () => {
+    at('2026-12-19T12:00:00Z');
     const ctx = setup({});
     expect(ctx.service.isAvailable('speech')).toBe(false);
     ctx.update({ keys: { openai: KEYS.openai } });
@@ -142,6 +172,7 @@ describe('generation lifecycle', () => {
   });
 
   it('is unavailable in the artifact build even with keys', async () => {
+    at('2026-12-19T12:00:00Z');
     const { service, calls } = setup({ keys: KEYS }, openaiImage, { artifactBuild: true });
     expect(service.isAvailable('image')).toBe(false);
     await expect(service.generateImage({ name: 'a', prompt: 'x' }, contextWith())).rejects.toMatchObject({ code: 'no_provider' });
@@ -230,6 +261,7 @@ describe('listVoices()', () => {
   });
 
   it('loads ElevenLabs voices live, caches them, and falls back to the built-in list', async () => {
+    at('2026-12-19T12:00:00Z');
     const { service, calls } = setup({ keys: { elevenlabs: KEYS.elevenlabs } }, () =>
       jsonResponse({ voices: [{ voice_id: 'v1', name: 'Mine', category: 'cloned' }] }),
     );

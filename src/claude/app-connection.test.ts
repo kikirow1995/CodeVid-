@@ -248,6 +248,82 @@ describe('ClaudeAppConnection.runAgent', () => {
     expect(conn2.capabilities.inputImages).toBe(false);
   });
 
+  it('leaves `cache` out of calls with tools (they are never cached)', async () => {
+    const { runtime, calls } = fakeRuntime(answer('ok'));
+    const read: AgentTool = { name: 'read_file', description: 'Read.', inputSchema: { type: 'object', properties: {} }, execute: async () => 'x' };
+    await new ClaudeAppConnection({ runtime }).runAgent(spec({ tools: [read] }));
+    expect(calls[0].options.tools).toHaveLength(1);
+    expect(calls[0].options).not.toHaveProperty('cache');
+  });
+
+  it('asks again without tools when this viewer cannot use them, and never sends tools again', async () => {
+    const { runtime, calls } = fakeRuntime(async (input, options) => {
+      if (options.tools?.length) return Promise.reject({ code: 'tools_unavailable', message: 'no tools here' });
+      return answer('Built it.')(input, options);
+    });
+    const conn = new ClaudeAppConnection({ runtime });
+    const read: AgentTool = { name: 'read_file', description: 'Read.', inputSchema: { type: 'object', properties: {} }, execute: async () => 'x' };
+    const notices: string[] = [];
+    const first = await conn.runAgent(spec({ tools: [read], events: { onNotice: (m) => notices.push(m) } }));
+    expect(first).toMatchObject({ stopReason: 'end_turn', text: 'Built it.' });
+    expect(calls).toHaveLength(2);
+    expect(calls[1].options).not.toHaveProperty('tools');
+    expect(calls[1].options.cache).toBe(false);
+    expect(notices.some((n) => /can't use tools/.test(n))).toBe(true);
+    expect(conn.capabilities.toolRounds).toBe(0);
+
+    // Later calls (even ones that still pass tools) go out without them, in one call.
+    await conn.runAgent(spec({ tools: [read] }));
+    expect(calls).toHaveLength(3);
+    expect(calls[2].options).not.toHaveProperty('tools');
+    expect(conn.capabilities.toolRounds).toBe(0);
+  });
+
+  it('asks again without images when this viewer cannot send them; capabilities drop images', async () => {
+    const limits = { maxPromptBytes: 262_144, images: { maxCount: 2, maxInputBytes: 1000, mediaTypes: ['image/png'] } };
+    const { runtime, calls } = fakeRuntime(async (input, options) => {
+      if (options.images?.length) return Promise.reject({ code: 'images_unavailable', message: 'no images' });
+      return answer('ok')(input, options);
+    }, limits);
+    const conn = new ClaudeAppConnection({ runtime });
+    const withImage = [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'Use this' }, { type: 'image' as const, mime: 'image/png' as const, base64: btoa('png') }] }];
+    const result = await conn.runAgent(spec({ messages: withImage }));
+    expect(result.stopReason).toBe('end_turn');
+    expect(calls).toHaveLength(2);
+    expect(calls[1].options).not.toHaveProperty('images');
+    expect(conn.capabilities.inputImages).toBe(false);
+    // The limits still list images, but this viewer can't send them: stays off.
+    await conn.testConnection();
+    expect(conn.capabilities.inputImages).toBe(false);
+
+    // Later one-shot calls leave images out from the start.
+    const res = await conn.complete({ model: 'claude-opus-5-5', prompt: withImage });
+    expect(res.text).toBe('ok');
+    expect(calls).toHaveLength(3);
+    expect(calls[2].options).not.toHaveProperty('images');
+  });
+
+  it('a one-shot call with images that the runtime refuses turns images off without asking again', async () => {
+    const limits = { maxPromptBytes: 262_144, images: { maxCount: 2, maxInputBytes: 1000, mediaTypes: ['image/png'] } };
+    const { runtime, calls } = fakeRuntime(async () => Promise.reject({ code: 'images_unavailable', message: 'no images' }), limits);
+    const conn = new ClaudeAppConnection({ runtime });
+    const prompt = [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'Review' }, { type: 'image' as const, mime: 'image/png' as const, base64: btoa('png') }] }];
+    const err: unknown = await conn.complete({ model: 'claude-opus-5-5', prompt }).catch((e: unknown) => e);
+    expect(calls).toHaveLength(1);
+    expect(isClaudeError(err) && err.code).toBe('unavailable');
+    expect(isClaudeError(err) && err.hint).not.toMatch(/Open CodeVid inside the Claude app/);
+    expect(conn.capabilities.inputImages).toBe(false);
+  });
+
+  it('does not ask again for other errors, or when the call carried no tools', async () => {
+    const { runtime, calls } = fakeRuntime(async () => Promise.reject({ code: 'tools_unavailable', message: 'no tools' }));
+    const conn = new ClaudeAppConnection({ runtime });
+    const result = (await conn.runAgent(spec())) as AgentResultDetails;
+    expect(calls).toHaveLength(1);
+    expect(result.stopReason).toBe('error');
+    expect(result.claudeError?.hint).not.toMatch(/Open CodeVid inside the Claude app/);
+  });
+
   it('reports when the runtime answered with a tier instead of the model', async () => {
     const { runtime } = fakeRuntime(answer('ok', { modelApplied: false, modelTierApplied: 'default' }));
     const onModelFallback = vi.fn();

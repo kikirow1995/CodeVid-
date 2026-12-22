@@ -13,14 +13,14 @@ import type {
 } from '../types';
 import { fixExtension } from './bytes';
 import { AUTO_ORDER, PROVIDERS, TIMEOUTS, providerInfo, supports } from './catalog';
-import { elevenlabsClient } from './clients/elevenlabs';
+import { elevenlabsClient, voiceListUnavailable } from './clients/elevenlabs';
 import { falClient } from './clients/fal';
 import { geminiClient } from './clients/gemini';
 import { openaiClient } from './clients/openai';
 import { DEFAULT_TIMING, type ClientEnv, type ProviderClient, type Timing } from './clients/types';
 import { PROVIDER_NAMES, ProviderError, cleanDetail, isProviderError, makeError, noProviderError } from './errors';
 import { abortError, startJob, type FetchLike, type HttpClient } from './http';
-import { ELEVENLABS_VOICES, toVoiceInfo, type VoiceProfile } from './voices';
+import { elevenLabsFallbackVoices, toVoiceInfo, type VoiceProfile } from './voices';
 
 export const CLIENTS: Record<ProviderId, ProviderClient> = {
   openai: openaiClient,
@@ -109,11 +109,13 @@ export function createProviderService(getSettings: () => Settings, options: Prov
       return voices;
     } catch (error) {
       if (signal?.aborted) throw abortError(signal, provider);
-      // Keys without "Voices: Read" (or a flaky network) still get the built-in voices.
-      if (isProviderError(error) && (error.code === 'cancelled' || error.code === 'timeout')) throw error;
+      // Keys without "Voices: Read" and failed requests (a blip, one slow answer, a gateway 504) get the
+      // built-in voices while ElevenLabs still serves them (until 31 Dec 2026); after that there's no guess.
+      const fallback = elevenLabsFallbackVoices();
+      if (!fallback.length) throw voiceListUnavailable(error);
       // A missing scope won't fix itself within the cache window: don't ask again on every line of dialogue.
-      if (isProviderError(error) && error.code === 'auth') voiceCache.set(key, { at: Date.now(), voices: ELEVENLABS_VOICES });
-      return ELEVENLABS_VOICES;
+      if (isProviderError(error) && error.code === 'auth') voiceCache.set(key, { at: Date.now(), voices: fallback });
+      return fallback;
     }
   }
 
@@ -128,7 +130,7 @@ export function createProviderService(getSettings: () => Settings, options: Prov
     if (!choice) {
       throw noProviderError(
         cap,
-        PROVIDERS.filter((p) => p.capabilities.includes(cap)).map((p) => p.id),
+        PROVIDERS.filter((p) => supports(p.id, cap)).map((p) => p.id),
       );
     }
     const { provider, model } = choice;
@@ -200,7 +202,7 @@ export function createProviderService(getSettings: () => Settings, options: Prov
       try {
         return (await voicesFor(provider, key, modelFor(provider, 'speech'))).map(toVoiceInfo);
       } catch {
-        return provider === 'elevenlabs' ? ELEVENLABS_VOICES.map(toVoiceInfo) : [];
+        return provider === 'elevenlabs' ? elevenLabsFallbackVoices().map(toVoiceInfo) : [];
       }
     },
     async testKey(provider: ProviderId, key: string) {

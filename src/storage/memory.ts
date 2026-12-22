@@ -3,11 +3,12 @@
  * the way in and out, limits are applied). Used when IndexedDB is unavailable — private mode,
  * the Claude artifact host — and in unit tests. Data lives only as long as the tab.
  */
-import type { ID, Project, ProjectSummary, RunState, Settings, Shortcut } from '../types';
+import type { StoredProject } from '../services';
+import type { ID, ProjectSummary, RunState, Settings, Shortcut } from '../types';
 import { estimateUsage } from './device';
 import { LIMITS, byUpdatedDesc, capProjectVersions, toSummary, trimRunForStorage } from './limits';
 import { blobKey } from './schema';
-import type { AppStorage } from './types';
+import { ProjectConflictError, STORAGE_CLOSED_MESSAGE, revisionOf, type AppStorage } from './types';
 
 function clone<T>(value: T): T {
   if (value === undefined || value === null || typeof value !== 'object') return value;
@@ -19,8 +20,9 @@ function clone<T>(value: T): T {
 }
 
 export function createMemoryStorage(): AppStorage {
+  let closed = false;
   let settings: Settings | undefined;
-  const projects = new Map<ID, Project>();
+  const projects = new Map<ID, StoredProject>();
   const summaries = new Map<ID, ProjectSummary>();
   const blobs = new Map<string, Blob>();
   const shortcuts = new Map<ID, Shortcut>();
@@ -30,7 +32,7 @@ export function createMemoryStorage(): AppStorage {
   const runsOf = (projectId: ID) =>
     [...runs.values()].filter((r) => r.projectId === projectId).sort((a, b) => a.startedAt - b.startedAt);
 
-  return {
+  const storage: AppStorage = {
     kind: 'memory',
     persistent: false,
 
@@ -40,6 +42,10 @@ export function createMemoryStorage(): AppStorage {
     async saveSettings(next) {
       settings = clone(next);
     },
+    async updateSettings(change) {
+      settings = clone(change(clone(settings)));
+      return clone(settings) as Settings;
+    },
 
     async listProjects() {
       return [...summaries.values()].map(clone).sort(byUpdatedDesc);
@@ -47,10 +53,16 @@ export function createMemoryStorage(): AppStorage {
     async getProject(id) {
       return clone(projects.get(id));
     },
-    async putProject(project) {
-      const stored = clone(capProjectVersions(project));
+    async putProject(project, putOpts) {
+      const existing = projects.get(project.id);
+      const current = existing ? revisionOf(existing) : 0;
+      const expected = putOpts?.expectRev;
+      if (expected !== undefined && (!existing || current !== expected)) throw new ProjectConflictError(existing ? 'changed' : 'deleted');
+      const rev = current + 1;
+      const stored: StoredProject = clone({ ...capProjectVersions(project), rev });
       projects.set(stored.id, stored);
       summaries.set(stored.id, toSummary(stored));
+      return rev;
     },
     async deleteProject(id) {
       projects.delete(id);
@@ -114,6 +126,15 @@ export function createMemoryStorage(): AppStorage {
       runs.clear();
       kv.clear();
     },
-    close() {},
+    close() {
+      closed = true;
+    },
   };
+  // After close() every operation rejects, like the IndexedDB backend.
+  for (const [name, value] of Object.entries(storage)) {
+    if (typeof value !== 'function' || name === 'close') continue;
+    (storage as unknown as Record<string, unknown>)[name] = (...args: unknown[]) =>
+      closed ? Promise.reject(new Error(STORAGE_CLOSED_MESSAGE)) : (value as (...a: unknown[]) => unknown).apply(storage, args);
+  }
+  return storage;
 }

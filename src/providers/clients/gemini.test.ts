@@ -301,6 +301,21 @@ describe('Gemini video (background interaction + polling)', () => {
     expect(calls.at(-1)?.headers['x-goog-api-key']).toBe(KEY);
   });
 
+  it('rides out a 504 while following the job and does not cancel it', async () => {
+    let polls = 0;
+    const video = mp4Bytes(4, 1280, 720);
+    const { service, calls } = setup((req) => {
+      if (req.url.endsWith('/cancel')) return jsonResponse({ id: 'int_v', status: 'cancelled' });
+      if (req.method === 'POST') return jsonResponse({ id: 'int_v', status: 'in_progress' });
+      if (++polls === 1) return new Response('upstream request timeout', { status: 504 });
+      return jsonResponse(completed([{ type: 'video', data: toBase64(video), mime_type: 'video/mp4' }], { id: 'int_v' }));
+    });
+    const out = await service.generateVideo({ name: 'v', prompt: 'x', durationSec: 4 }, contextWith());
+    expect(out).toMatchObject({ provider: 'gemini', mime: 'video/mp4' });
+    expect(polls).toBe(2);
+    expect(calls.some((c) => c.url.endsWith('/cancel'))).toBe(false);
+  });
+
   it('gives up at the overall deadline and cancels the remote job', async () => {
     const { service, calls } = setup(
       (req) => (req.method === 'POST' && !req.url.endsWith('/cancel') ? jsonResponse({ id: 'int_v', status: 'queued' }) : jsonResponse({ id: 'int_v', status: 'in_progress' })),
@@ -335,6 +350,28 @@ describe('Gemini music', () => {
     });
     expect(out.mime).toBe('audio/mpeg');
     expect(out.meta).toMatchObject({ lyrics: '[Instrumental]', instrumental: true, fileName: 'score.mp3' });
+  });
+});
+
+describe('Gemini quota errors', () => {
+  it('reports a free-tier zero limit as a billing problem, without retrying it', async () => {
+    const { service, calls } = setup(() =>
+      jsonResponse(
+        {
+          error: {
+            code: 429,
+            message:
+              'You exceeded your current quota, please check your plan and billing details. * Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-nano-banana-3\nPlease retry in 46.146518417s.',
+            status: 'RESOURCE_EXHAUSTED',
+          },
+        },
+        429,
+      ),
+    );
+    const error = await service.generateImage({ name: 'a', prompt: 'x' }, contextWith()).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'quota', provider: 'gemini', status: 429 });
+    expect((error as Error).message).toContain('Turn on billing');
+    expect(calls).toHaveLength(1);
   });
 });
 

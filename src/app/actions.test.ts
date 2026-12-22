@@ -32,6 +32,8 @@ vi.mock('./media-info', async (importOriginal) => ({
 }));
 
 import { actions } from './actions';
+import { adoptStoredSettings } from './actions-settings';
+import { page } from './activity';
 import { createServices, getCoreServices } from './container';
 import { DEFAULT_SETTINGS } from './defaults';
 import { clearToasts } from './toasts';
@@ -261,6 +263,37 @@ describe('settings & connection', () => {
     expect((await storage.loadSettings())?.connection.apiKey).toBeUndefined();
   });
 
+  it('saves only its own change, so a key removed in another window stays removed', async () => {
+    await actions.setApiKey(GOOD_KEY);
+    await actions.setProviderKey('openai', 'good');
+    // Another window (same database) removes both keys.
+    const elsewhere = (await storage.loadSettings())!;
+    await storage.saveSettings({ ...elsewhere, connection: { mode: 'api' }, providers: { ...elsewhere.providers, keys: {} } });
+    // This window still holds them in memory and changes unrelated settings.
+    expect(settings.value.connection.apiKey).toBe(GOOD_KEY);
+    await actions.updateSettings({ ui: { haptics: false } });
+    await actions.setProviderKey('fal', 'fal-key');
+    const stored = (await storage.loadSettings())!;
+    expect(stored.connection.apiKey).toBeUndefined();
+    expect(stored.providers.keys).toEqual({ fal: 'fal-key' });
+    expect(stored.ui.haptics).toBe(false);
+    // ...and now shows what is stored: the removed key and its connection are gone here too.
+    expect(settings.value.connection.apiKey).toBeUndefined();
+    expect(settings.value.providers.keys).toEqual({ fal: 'fal-key' });
+    expect(getCoreServices().connection()).toBeNull();
+    expect(connectionState.value.status).toBe('missing');
+  });
+
+  it('shows settings saved in another window', async () => {
+    await actions.setApiKey(GOOD_KEY);
+    const elsewhere = (await storage.loadSettings())!;
+    await storage.saveSettings({ ...elsewhere, connection: { mode: 'api' }, ui: { ...elsewhere.ui, showThinking: false } });
+    await adoptStoredSettings(actions);
+    expect(settings.value.ui.showThinking).toBe(false);
+    expect(settings.value.connection.apiKey).toBeUndefined();
+    expect(connectionState.value.status).toBe('missing');
+  });
+
   it('reports a failing key and offline state without throwing', async () => {
     const r = await actions.setApiKey(`sk-ant-bad-${'b'.repeat(50)}`);
     expect(r.ok).toBe(false);
@@ -334,6 +367,43 @@ describe('projects', () => {
     expect(currentProject.value).toBeNull();
   });
 
+  it('leaves out a run that another window is still running (Web Locks), instead of marking it interrupted', async () => {
+    const held = new Set<string>();
+    const locks = {
+      request: vi.fn((name: string, callback: () => Promise<unknown>) => {
+        held.add(name);
+        return callback().finally(() => held.delete(name));
+      }),
+      query: vi.fn(async () => ({ held: [...held].map((name) => ({ name })) })),
+    };
+    Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
+    try {
+      settings.value = { ...settings.value, connection: { mode: 'api', apiKey: GOOD_KEY } };
+      const p = await actions.createProject({ kind: 'video' });
+      await actions.openProject(p.id);
+      // This window's own run holds a lock until it has been saved as finished.
+      const mine = await actions.startRun({ prompt: 'here' });
+      await settle();
+      expect(held.has(`codevid-run:${mine}`)).toBe(true);
+      // Another window runs 'theirs' on the same project; 'dead' was cut off by a closed app.
+      held.add('codevid-run:theirs');
+      const building = { projectId: p.id, status: 'building', agents: [], log: [] } as unknown as RunState;
+      await storage.putRun({ ...building, id: 'theirs', startedAt: 2 });
+      await storage.putRun({ ...building, id: 'dead', startedAt: 3 });
+      actions.closeProject();
+      await actions.openProject(p.id);
+      await settle();
+      expect(runs.value.theirs).toBeUndefined();
+      expect(runs.value.dead).toMatchObject({ status: 'error', error: expect.stringContaining('Interrupted') });
+      expect((await storage.getRuns(p.id)).find((r) => r.id === 'theirs')?.status).toBe('building');
+      orch.started[0].finish('done', { summary: 'ok' });
+      await settle();
+      expect(held.has(`codevid-run:${mine}`)).toBe(false);
+    } finally {
+      delete (navigator as { locks?: unknown }).locks;
+    }
+  });
+
   it('handles a missing project by going back to the list', async () => {
     actions.navigate({ name: 'studio', projectId: 'ghost' });
     await actions.openProject('ghost');
@@ -362,10 +432,15 @@ describe('projects', () => {
     expect(await storage.getBlob(p.id, asset!.id)).toBeUndefined();
   });
 
-  it('toasts invalid file paths instead of throwing', async () => {
+  it('rejects a write that cannot be saved with a readable reason, so the editor keeps the draft', async () => {
     const p = await actions.createProject();
-    await actions.writeFile(p.id, '../../etc/passwd', 'x');
-    expect(messages().some((m) => m.includes('may not contain'))).toBe(true);
+    await expect(actions.writeFile(p.id, '../../etc/passwd', 'x')).rejects.toThrow(/may not contain/);
+    // Over 2 MB: the gateway refuses it; the caller (code editor) must learn that it failed.
+    await expect(actions.writeFile(p.id, 'data.js', 'x'.repeat(2 * 1024 * 1024 + 1))).rejects.toThrow(/too large/);
+    expect(getCoreServices().projects.get(p.id)!.files['data.js']).toBeUndefined();
+    // The caller shows the reason: no second toast from the action itself.
+    expect(messages()).toEqual([]);
+    await expect(actions.writeFile(p.id, 'main.js', 'ok')).resolves.toBeUndefined();
   });
 
   it('duplicates a project with its asset bytes, then deletes the original', async () => {
@@ -441,6 +516,45 @@ describe('runs', () => {
     expect((await storage.getRuns(p.id))[0].status).toBe('done');
   });
 
+  it('a double tap starts one run, not two', async () => {
+    settings.value = { ...settings.value, connection: { mode: 'api', apiKey: GOOD_KEY } };
+    const p = await actions.createProject();
+    await actions.openProject(p.id);
+    const first = actions.startRun({ prompt: 'try again', aspect: '9:16' });
+    await new Promise((r) => setTimeout(r, 50));
+    const second = actions.startRun({ prompt: 'try again', aspect: '9:16' });
+    const ids = await Promise.all([first, second]);
+    expect(ids.filter(Boolean)).toEqual(['run-1']);
+    expect(orch.started).toHaveLength(1);
+    expect(getCoreServices().projects.get(p.id)!.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+    // Once the first run is over, the project takes a new one.
+    orch.started[0].finish('done');
+    await settle();
+    expect(await actions.startRun({ prompt: 'again' })).toBe('run-2');
+  });
+
+  it('saves a run while it runs, so a killed app finds it and marks it interrupted', async () => {
+    settings.value = { ...settings.value, connection: { mode: 'api', apiKey: GOOD_KEY } };
+    const p = await actions.createProject();
+    await actions.openProject(p.id);
+    const runId = (await actions.startRun({ prompt: 'a long build' }))!;
+    await settle();
+    expect((await storage.getRuns(p.id)).map((r) => [r.id, r.status])).toEqual([[runId, 'queued']]);
+    orch.started[0].update({ status: 'building', agents: [{ id: 'a1', role: 'builder', status: 'running' } as never] });
+    await settle();
+    expect((await storage.getRuns(p.id))[0].status).toBe('building');
+    // Frequent progress updates are throttled (no write per update).
+    const puts = vi.spyOn(storage, 'putRun');
+    for (let i = 0; i < 20; i++) orch.started[0].update({ log: [{ at: i, level: 'info', message: `step ${i}` }] });
+    await settle();
+    expect(puts.mock.calls.length).toBeLessThanOrEqual(1);
+    orch.started[0].finish('done', { summary: 'Done.' });
+    await settle();
+    const stored = await storage.getRuns(p.id);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ id: runId, status: 'done', summary: 'Done.' });
+  });
+
   it('cancels runs and offers to open the project when the user is elsewhere', async () => {
     settings.value = { ...settings.value, connection: { mode: 'api', apiKey: GOOD_KEY } };
     const p = await actions.createProject();
@@ -476,6 +590,47 @@ describe('runs', () => {
     const project = getCoreServices().projects.get(p.id)!;
     expect(project.rating).toBe(1);
     expect(project.messages.some((m) => m.role === 'system' && m.text.includes('too dark'))).toBe(true);
+  });
+});
+
+describe('reset', () => {
+  it('wipes everything for good: pending writes and stopped runs do not bring data back', async () => {
+    const restart = vi.spyOn(page, 'restart').mockImplementation(() => undefined);
+    settings.value = { ...settings.value, connection: { mode: 'api', apiKey: GOOD_KEY } };
+    await actions.updateSettings({ ui: { haptics: false } });
+    const p = await actions.createProject({ title: 'Private project' });
+    await actions.openProject(p.id);
+    await actions.startRun({ prompt: 'a long build' });
+    orch.started[0].update({ status: 'building' });
+    await settle();
+
+    // Every write that lands after the wipe would re-create data the user asked to delete.
+    let wiped = false;
+    const landed: string[] = [];
+    const clearAll = storage.clearAll.bind(storage);
+    vi.spyOn(storage, 'clearAll').mockImplementation(async () => {
+      await clearAll();
+      wiped = true;
+    });
+    for (const method of ['putProject', 'putRun', 'saveSettings', 'putBlob', 'putShortcut', 'kvSet'] as const) {
+      const original = (storage[method] as (...a: unknown[]) => Promise<unknown>).bind(storage);
+      vi.spyOn(storage, method).mockImplementation((async (...args: unknown[]) => {
+        const result = await original(...args);
+        if (wiped) landed.push(method);
+        return result;
+      }) as never);
+    }
+
+    // An edit still inside the 150 ms debounce window when the user confirms the reset.
+    void actions.writeFile(p.id, 'main.js', 'CV.start()').catch(() => undefined);
+    await actions.resetApp();
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(wiped).toBe(true);
+    // The stopped run's completion, the debounced write and a page-hide flush all come later.
+    window.dispatchEvent(new Event('pagehide'));
+    await new Promise((r) => setTimeout(r, 400));
+    await settle();
+    expect(landed).toEqual([]);
   });
 });
 

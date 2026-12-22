@@ -4,7 +4,7 @@
  */
 import type { EffortLevel, ModelFamily, ModelInfo, ModelTier, TokenUsage } from '../types';
 import { EFFORT_LEVELS } from '../types';
-import { KNOWN_MODELS, pricingFor } from './catalogue';
+import { KNOWN_MODELS, longPromptPricingFor, pricingFor } from './catalogue';
 import { compareVersionsDesc, parseModelId } from './model-id';
 
 const FAMILY_ORDER: ModelFamily[] = ['fable', 'mythos', 'opus', 'sonnet', 'haiku', 'other'];
@@ -98,9 +98,22 @@ export function clampEffort(model: ModelInfo | undefined, effort: EffortLevel): 
   return undefined;
 }
 
-/** USD for the usage at the model's list price; undefined when the price is unknown. */
-export function estimateCostUsd(modelId: string, usage: TokenUsage, models: readonly ModelInfo[]): number | undefined {
-  const pricing = models.find((m) => m.id === modelId)?.pricing ?? pricingFor(modelId);
+/**
+ * The usage of ONE request had a prompt long enough for the model's long-prompt rate card
+ * (Claude Haiku 5.5 above 100K tokens).
+ */
+export function isLongPrompt(modelId: string, usage: TokenUsage): boolean {
+  const long = longPromptPricingFor(modelId);
+  return !!long && usage.input + usage.cacheRead + usage.cacheWrite > long.above;
+}
+
+/**
+ * USD for the usage at the model's list price; undefined when the price is unknown. `longPrompt`:
+ * the usage comes from requests priced at the long-prompt rate card (see isLongPrompt).
+ */
+export function estimateCostUsd(modelId: string, usage: TokenUsage, models: readonly ModelInfo[], opts: { longPrompt?: boolean } = {}): number | undefined {
+  const long = opts.longPrompt ? longPromptPricingFor(modelId)?.pricing : undefined;
+  const pricing = long ?? models.find((m) => m.id === modelId)?.pricing ?? pricingFor(modelId);
   if (!pricing) return undefined;
   const cacheRead = pricing.cacheRead ?? pricing.input * 0.1;
   const cacheWrite = pricing.cacheWrite ?? pricing.input * 1.25;

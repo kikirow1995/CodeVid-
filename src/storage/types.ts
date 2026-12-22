@@ -5,7 +5,10 @@ export interface AppStorage extends Storage {
   readonly kind: 'indexeddb' | 'memory';
   /** Delete every record (settings, projects, blobs, shortcuts, runs, kv). */
   clearAll(): Promise<void>;
-  /** Close the database connection (no-op in memory). */
+  /**
+   * Close for good (Reset app): every later operation rejects, so nothing written after a wipe
+   * (a debounced save, a stopped run's final state) can re-create the deleted database.
+   */
   close(): void;
 }
 
@@ -20,6 +23,33 @@ export class StorageFullError extends Error {
     super('Storage is full. Delete old projects or exported videos (Settings → Storage), then try again.');
     if (cause !== undefined) (this as { cause?: unknown }).cause = cause;
   }
+}
+
+/** Message of the error every operation rejects with after close(). */
+export const STORAGE_CLOSED_MESSAGE = 'Local storage was closed (the app is being reset).';
+
+/**
+ * A compare-and-set project save (`putProject(p, { expectRev })`) found that another window
+ * saved the project since it was read ('changed'), or deleted it ('deleted'). Nothing was written.
+ */
+export class ProjectConflictError extends Error {
+  override readonly name = 'ProjectConflictError';
+  readonly reason: 'changed' | 'deleted';
+  constructor(reason: 'changed' | 'deleted') {
+    super(reason === 'deleted' ? 'The project was deleted in another window.' : 'The project was changed in another window.');
+    this.reason = reason;
+  }
+}
+
+/** Matches by name, so Storage implementations outside this module can signal it too. */
+export function isProjectConflict(e: unknown): e is { name: 'ProjectConflictError'; reason?: 'changed' | 'deleted' } {
+  return !!e && typeof e === 'object' && (e as { name?: unknown }).name === 'ProjectConflictError';
+}
+
+/** The stored revision of a project record (0 for records saved before revisions existed). */
+export function revisionOf(record: unknown): number {
+  const rev = record && typeof record === 'object' ? (record as { rev?: unknown }).rev : undefined;
+  return typeof rev === 'number' && Number.isFinite(rev) ? rev : 0;
 }
 
 export function isQuotaError(e: unknown): boolean {

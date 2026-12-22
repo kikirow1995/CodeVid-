@@ -1,7 +1,9 @@
 /**
  * ClaudeConnection through the Claude app (the viewer's own Claude account) when CodeVid runs
  * as a Claude artifact. Uses `window.claude.use('sample')`: text turns only, no system prompt,
- * a few tool rounds, no usage reporting. Never retries on its own.
+ * a few tool rounds, no usage reporting. Never retries on its own, except to ask once more without
+ * tools or images when the runtime says this viewer can't use them (`tools_unavailable`,
+ * `images_unavailable`); the capabilities then drop that feature for good.
  */
 import type {
   AgentImage,
@@ -74,6 +76,9 @@ export class ClaudeAppConnection implements ClaudeConnection {
   };
   readonly #loader: SampleLoader;
   readonly #gate = new Gate(MAX_PARALLEL);
+  /** Features the runtime said this viewer can't use: never sent again. */
+  #noTools = false;
+  #noImages = false;
 
   constructor(opts: ClaudeAppConnectionOptions = {}) {
     const runtime = opts.runtime;
@@ -141,10 +146,11 @@ export class ClaudeAppConnection implements ClaudeConnection {
         safeEmit(() => events?.onNotice?.(`${picked.skipped} image(s) couldn't be sent to Claude in the app and were skipped.`, 'warn'));
       }
       const maxTools = limits.tools?.maxCount;
-      if (maxTools !== undefined && spec.tools.length > maxTools) {
+      if (maxTools !== undefined && spec.tools.length > maxTools && !this.#noTools) {
         safeEmit(() => events?.onNotice?.(`Only the first ${maxTools} tools are available to Claude in the app.`, 'warn'));
       }
-      const tools = toSampleTools(maxTools !== undefined ? spec.tools.slice(0, maxTools) : spec.tools, {
+      const offered = this.#noTools ? [] : maxTools !== undefined ? spec.tools.slice(0, maxTools) : spec.tools;
+      const tools = toSampleTools(offered, {
         agentId: spec.agentId,
         signal: spec.signal,
         events,
@@ -160,12 +166,12 @@ export class ClaudeAppConnection implements ClaudeConnection {
         }),
         modelTier: tierFor(spec.model, 'agent'),
         model: spec.model,
-        cache: false,
         ...(effort ? { effort } : {}),
-        ...(tools.length > 0 ? { tools } : {}),
+        // Calls with tools are never cached: the runtime wants `cache` left out of them.
+        ...(tools.length > 0 ? { tools } : { cache: false }),
         ...(picked.blobs.length > 0 ? { images: picked.blobs } : {}),
       };
-      const result = await this.#gate.run(() => sample(shaped, options), spec.signal);
+      const result = await this.#sample(sample, shaped, options, spec.signal, (notice) => safeEmit(() => events?.onNotice?.(notice, 'warn')));
       text = typeof result.text === 'string' ? result.text : '';
       const modelUsed = this.#modelUsed(result, spec.model, events);
       const extra: Partial<AgentResultDetails> = { modelUsed };
@@ -205,11 +211,13 @@ export class ClaudeAppConnection implements ClaudeConnection {
       throw new ClaudeError('invalid_request', 'Nothing to send: the prompt is empty.', 'This is a bug in CodeVid; try again.');
     }
 
+    let sentImages = false;
     try {
       const { sample, limits } = await this.#ready();
       const tooBig = this.#checkSize(shaped);
       if (tooBig) throw tooBig;
       const picked = selectImages(images, limits);
+      sentImages = picked.blobs.length > 0;
       const effort = appEffort(req.effort);
       const options: SampleOptions = {
         signal: req.signal,
@@ -234,6 +242,9 @@ export class ClaudeAppConnection implements ClaudeConnection {
       }
       return out;
     } catch (err) {
+      // A one-shot answer about images (a visual review) means nothing without them: no second
+      // try, but no later call sends images.
+      this.#unavailable(err, { images: sentImages });
       throw sampleError(err);
     }
   }
@@ -244,8 +255,50 @@ export class ClaudeAppConnection implements ClaudeConnection {
     const limits = await this.#loader.limits(sample);
     const maxBytes = limits.maxPromptBytes;
     if (typeof maxBytes === 'number' && maxBytes > 0) this.#caps.maxInputBytes = maxBytes;
-    this.#caps.inputImages = !!limits.images && (limits.images.maxCount ?? 1) > 0;
-    return { sample, limits };
+    this.#caps.inputImages = !this.#noImages && !!limits.images && (limits.images.maxCount ?? 1) > 0;
+    if (this.#noTools) this.#caps.toolRounds = 0;
+    return { sample, limits: this.#noImages ? { ...limits, images: null } : limits };
+  }
+
+  /**
+   * One agent call. When the runtime says this viewer can't use the tools or images it carried,
+   * the same request goes once more without them (each feature is dropped at most once, so this
+   * never repeats a failing call).
+   */
+  async #sample(sample: SampleFn, turns: SampleTurn[], options: SampleOptions, signal: AbortSignal, notice: (text: string) => void): Promise<SampleResult> {
+    let current = options;
+    for (;;) {
+      try {
+        return await this.#gate.run(() => sample(turns, current), signal);
+      } catch (err) {
+        const dropped = signal.aborted ? undefined : this.#unavailable(err, { tools: !!current.tools?.length, images: !!current.images?.length });
+        if (dropped === 'tools') {
+          const { tools: _tools, ...rest } = current;
+          current = { ...rest, cache: false };
+          notice("Claude can't use tools here, so it works from the files in the request.");
+        } else if (dropped === 'images') {
+          const { images: _images, ...rest } = current;
+          current = rest;
+          notice("Images can't be sent to Claude here, so they were left out.");
+        } else throw err;
+      }
+    }
+  }
+
+  /** Remembers a feature the runtime refused for this viewer; returns it when the call carried it. */
+  #unavailable(err: unknown, sent: { tools?: boolean; images?: boolean }): 'tools' | 'images' | undefined {
+    const code = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
+    if (code === 'tools_unavailable' && sent.tools) {
+      this.#noTools = true;
+      this.#caps.toolRounds = 0;
+      return 'tools';
+    }
+    if (code === 'images_unavailable' && sent.images) {
+      this.#noImages = true;
+      this.#caps.inputImages = false;
+      return 'images';
+    }
+    return undefined;
   }
 
   #checkSize(turns: readonly SampleTurn[]): ClaudeError | undefined {

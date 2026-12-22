@@ -92,6 +92,23 @@ describe('HTTP error mapping', () => {
   it('classifies Google, ElevenLabs and fal error bodies', () => {
     expect(classifyHttpError(400, { error: { code: 400, message: 'API key not valid.', status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } }).code).toBe('auth');
     expect(classifyHttpError(429, { error: { message: 'You exceeded your current quota, please check your plan and billing details. limit: 0', status: 'RESOURCE_EXHAUSTED' } }).code).toBe('quota');
+    // Google's real free-tier answer for a paid-only model: a zero limit plus "Please retry in …". Waiting never helps.
+    const zeroQuota = {
+      error: {
+        code: 429,
+        message:
+          'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/usage?tab=rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-nano-banana-3\nPlease retry in 46.146518417s.',
+        status: 'RESOURCE_EXHAUSTED',
+        details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure' }, { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '46s' }],
+      },
+    };
+    expect(classifyHttpError(429, zeroQuota).code).toBe('quota');
+    // The same wording with a non-zero per-minute limit is a real (temporary) rate limit.
+    const perMinute = structuredClone(zeroQuota);
+    perMinute.error.message = perMinute.error.message.replace('limit: 0,', 'limit: 10,');
+    expect(classifyHttpError(429, perMinute).code).toBe('rate_limited');
+    expect(classifyHttpError(429, { error: { message: 'Quota exceeded for metric: x, limit: 0. Please retry in 5s.', status: 'RESOURCE_EXHAUSTED' } }).code).toBe('quota');
+    expect(classifyHttpError(429, { error: { message: 'Quota exceeded for metric: x, limit: 0.5. Please retry in 5s.', status: 'RESOURCE_EXHAUSTED' } }).code).toBe('rate_limited');
     expect(classifyHttpError(429, { error: { message: 'Quota exceeded for requests per minute. Please retry in 21.4s.', status: 'RESOURCE_EXHAUSTED' } }).code).toBe('rate_limited');
     expect(classifyHttpError(400, { error: { message: 'Image generation blocked', status: 'INVALID_ARGUMENT', details: [{ reason: 'IMAGE_SAFETY' }] } }).code).toBe('policy');
     expect(classifyHttpError(401, { detail: { status: 'quota_exceeded', message: 'This request exceeds your quota of 10000.' } }).code).toBe('quota');

@@ -2,10 +2,10 @@ import type { MediaOutput } from '../../services';
 import type { ImageRequest, MediaCapability, MusicRequest, SoundRequest, SpeechRequest, VideoRequest } from '../../types';
 import { loadReferences, loadStartImage } from '../assets';
 import { base64ToBytes, parseDataUrl, toDataUrl, type Bytes } from '../bytes';
-import { ProviderError, makeError } from '../errors';
+import { ProviderError, isTransient, makeError } from '../errors';
 import { sendBytes, sendJson, type HttpClient } from '../http';
 import { buildOutput } from '../output';
-import { poll } from '../poll';
+import { poll, type PollOptions } from '../poll';
 import { applyStyle, withAvoid } from '../style';
 import { matchVoice } from '../voices';
 import { FAL_TRANSPARENT_MODEL, falModel, type FalInput, type FalModel } from './fal-models';
@@ -62,7 +62,7 @@ function cancelRemote(env: ClientEnv, app: string, requestId: string): void {
     .finally(() => clearTimeout(timer));
 }
 
-/** Queue API: submit → poll status → fetch result. Cancels the remote job when the user cancels. */
+/** Queue API: submit → poll status → fetch result. Cancels the remote job when the app stops following it. */
 export async function runQueued(env: ClientEnv, endpoint: string, input: Record<string, unknown>, label: string): Promise<Record<string, unknown>> {
   assertEndpoint(endpoint);
   env.progress(undefined, 'Sending the job to fal.ai…');
@@ -76,38 +76,46 @@ export async function runQueued(env: ClientEnv, endpoint: string, input: Record<
   if (!requestId) throw makeError('unknown', 'fal', { detail: 'the queue did not return a request id' });
   const app = falAppId(endpoint);
   const base = `${FAL_QUEUE}/${app}/requests/${encodeURIComponent(requestId)}`;
+  const follow: PollOptions = {
+    provider: 'fal',
+    signal: env.signal,
+    timeoutMs: env.timeoutMs,
+    initialDelayMs: env.timing.pollInitialMs,
+    maxDelayMs: env.timing.pollMaxMs,
+    factor: 1.4,
+    label,
+    onProgress: env.progress,
+  };
   try {
-    await poll(
-      async () => {
-        const status = await sendJson<QueueStatus>(env.http, `${base}/status?logs=1`, {
-          headers: auth(env.key),
-          signal: env.signal,
-          timeoutMs: 30_000,
-        });
-        if (status.status === 'COMPLETED') return { done: true, value: status };
-        if (status.status === 'IN_QUEUE') {
-          const position = typeof status.queue_position === 'number' ? ` (position ${status.queue_position + 1})` : '';
-          return { done: false, message: `Waiting in the fal.ai queue${position}…` };
-        }
-        return { done: false, progress: progressFromLogs(status.logs) };
-      },
-      {
-        provider: 'fal',
+    await poll(async () => {
+      const status = await sendJson<QueueStatus>(env.http, `${base}/status?logs=1`, {
+        headers: auth(env.key),
         signal: env.signal,
-        timeoutMs: env.timeoutMs,
-        initialDelayMs: env.timing.pollInitialMs,
-        maxDelayMs: env.timing.pollMaxMs,
-        factor: 1.4,
-        label,
-        onProgress: env.progress,
-      },
-    );
-    // A failed job reports COMPLETED; its result request then carries the error (mapped by sendJson).
-    return await sendJson<Record<string, unknown>>(env.http, base, { headers: auth(env.key), signal: env.signal, timeoutMs: 120_000 });
+        timeoutMs: 30_000,
+      });
+      if (status.status === 'COMPLETED') return { done: true, value: status };
+      if (status.status === 'IN_QUEUE') {
+        const position = typeof status.queue_position === 'number' ? ` (position ${status.queue_position + 1})` : '';
+        return { done: false, message: `Waiting in the fal.ai queue${position}…` };
+      }
+      return { done: false, progress: progressFromLogs(status.logs) };
+    }, follow);
   } catch (error) {
-    if (error instanceof ProviderError && (error.code === 'cancelled' || error.code === 'timeout')) cancelRemote(env, app, requestId);
+    // The app stops following a job that may still be running (a user cancel, the overall deadline, or a
+    // failure that outlasted poll()'s retries): stop it at fal too. One slow or failed check never gets here.
+    cancelRemote(env, app, requestId);
     throw error;
   }
+  // A failed job reports COMPLETED; its result request then carries the error (mapped by sendJson).
+  // The job is done and paid for, so the result fetch rides out blips too, like @fal-ai/client
+  // (transport failures, slow responses, 429/502/503/504; a 500 here is the job's own failure).
+  return poll(
+    async () => ({
+      done: true,
+      value: await sendJson<Record<string, unknown>>(env.http, base, { headers: auth(env.key), signal: env.signal, timeoutMs: 120_000 }),
+    }),
+    { ...follow, label: 'Fetching the result', maxErrors: 3, retryable: (error) => isTransient(error) && error.status !== 500 },
+  );
 }
 
 interface FalFile {

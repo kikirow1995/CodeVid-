@@ -152,7 +152,8 @@ Live fields: `text`, `style`, `effect`, plus Node2D, `entranceDuration` (s, incl
 ## CV.particles
 
 `CV.particles(preset | options, opts?) → Emitter`. Presets are tuned for a full 1920×1080 frame;
-`opts.scale` scales a whole effect (sizes, speeds, forces); `rotation`, `alpha`, `visible` set the emitter node.
+`opts.scale` scales a whole effect (sizes, speeds, forces); `rotation`, `visible` and a numeric `alpha` set the
+emitter node (a numeric `alpha` fades the whole effect).
 
 | Preset | Kind | Notes |
 |---|---|---|
@@ -183,7 +184,7 @@ Options (override any preset value; overrides apply to the preset's main system)
 | `drag` | 0.2 | exponential damping rate /s: 0.2 ≈ −18 %/s, 1 ≈ −63 %/s (never freezes) |
 | `size` | [14, 2] | start → end |
 | `colors` | ['#fff', '#8ec5ff'] | ramp over life (`colorBy: 'particle'` picks one each) |
-| `alpha` | [1, 0] | start → end |
+| `alpha` | [1, 0] | start → end per particle (a plain number fades the emitter instead) |
 | `shape` | 'circle' | circle square line star spark triangle heart image dot glow sparkle leaf petal coin bubble puff shard ring |
 | `image` | — | asset/URL/canvas for `shape: 'image'` |
 | `blend` | 'lighter' | any composite op (`'source-over'` for opaque things) |

@@ -71,16 +71,20 @@ CodeVid keeps a library of reusable building blocks that grows with every projec
 
 - Look before you build: when the piece needs a technique, effect, mechanic or look, check search_shortcuts and open promising entries with get_shortcut (full content, parameters and an example).
 - Call code shortcuts directly as \`CV.lib.<name>(…)\`. The preview inlines every CV.lib function your files reference, so don't copy their source into the project.
-- Honour 'preference' entries: they record this user's taste.
-- When you build something reusable — a polished effect, a transition, a mechanic, a layout system, a camera move, a media prompt that produced a great result — save it with save_shortcut so future projects start further ahead. Save code as one self-contained function expression that uses only CV and its arguments, with a sensible default for every option, params documented one per line ("name: type — meaning (default)") and a short example script that calls it. Generalize names and text; leave project-specific content out.`;
+- Honour 'preference' entries: they record this user's taste.`;
+
+/** Only when the user lets CodeVid learn from builds (settings.learning.autoLearn). */
+export const SAVE_SHORTCUT_TOOLS = `- When you build something reusable — a polished effect, a transition, a mechanic, a layout system, a camera move, a media prompt that produced a great result — save it with save_shortcut so future projects start further ahead. Save code as one self-contained function expression that uses only CV and its arguments, with a sensible default for every option, params documented one per line ("name: type — meaning (default)") and a short example script that calls it. Generalize names and text; leave project-specific content out.`;
 
 export const SHORTCUTS_INLINE = `# The shortcut library
 
 CodeVid keeps a library of reusable building blocks that grows with every project: code (\`CV.lib\` functions), templates (starter projects), recipes (proven techniques), prompts (media prompt patterns), styles (looks) and preferences (what this user likes). The user turn lists the entries most relevant to this request, and search_shortcuts / get_shortcut show more.
 
 - Call code shortcuts directly as \`CV.lib.<name>(…)\`. The preview inlines every CV.lib function your files reference, so don't copy their source into the project.
-- Honour 'preference' entries: they record this user's taste.
-- When you build something reusable — a polished effect, a transition, a mechanic, a layout system — save it with a SHORTCUT block. Save code as one self-contained function expression that uses only CV and its arguments, with a sensible default for every option, params documented one per line and a short example script. Generalize names and text.`;
+- Honour 'preference' entries: they record this user's taste.`;
+
+/** Only when the user lets CodeVid learn from builds (settings.learning.autoLearn). */
+export const SAVE_SHORTCUT_INLINE = `- When you build something reusable — a polished effect, a transition, a mechanic, a layout system — save it with a SHORTCUT block. Save code as one self-contained function expression that uses only CV and its arguments, with a sensible default for every option, params documented one per line and a short example script. Generalize names and text.`;
 
 export const MEDIA = `# Generated media
 

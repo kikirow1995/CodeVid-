@@ -15,12 +15,13 @@ import { createOrchestrator } from '../agents';
 import { createPreviewService } from '../preview';
 import { createProviderService } from '../providers';
 import { createShortcutService } from '../shortcuts';
-import { createStorage } from '../storage';
+import { DB_NAME, createStorage } from '../storage';
 import type { AppServices } from '../services';
 import { emptyShortcuts, unavailableOrchestrator, unavailablePreview, unavailableProviders } from './fallbacks';
 import { createProjectGateway, type AppProjectGateway } from './projects';
 import { errorText } from './redact';
 import { inClaudeApp, models, settings } from './state';
+import { createSyncChannel, type SyncChannel } from './sync';
 
 export interface ServiceIssue {
   service: 'providers' | 'shortcuts' | 'preview' | 'orchestrator' | 'connection';
@@ -30,6 +31,11 @@ export interface ServiceIssue {
 /** AppServices with the app-core gateway (extra project operations used by actions). */
 export interface CoreServices extends AppServices {
   projects: AppProjectGateway;
+  /**
+   * Change notices between windows (tabs, installed app) on the same database; null when the
+   * storage is not shared (memory) or BroadcastChannel is unavailable.
+   */
+  sync?: SyncChannel | null;
 }
 
 export interface CreateServicesOptions {
@@ -44,9 +50,14 @@ export interface CreateServicesOptions {
   onRunActive?(active: boolean): void;
   /** Another tab upgraded the database schema. */
   onVersionChange?(): void;
+  /** Another window deleted a project (it was dropped from memory here). */
+  onRemoteDelete?(projectId: ID): void;
+  /** Inject the change-notice channel (tests); default: a BroadcastChannel for persistent storage. */
+  sync?: SyncChannel | null;
 }
 
 let current: AppServices | null = null;
+let currentSync: SyncChannel | null = null;
 let issues: ServiceIssue[] = [];
 const adapted = new WeakMap<AppServices, CoreServices>();
 
@@ -102,6 +113,10 @@ export async function createServices(opts: CreateServicesOptions = {}): Promise<
   issues = [];
   resetConnection();
   const storage = opts.storage ?? (await createStorage({ dbName: opts.dbName, onVersionChange: opts.onVersionChange }));
+  currentSync?.close();
+  // Only a shared (IndexedDB) database has other windows to tell.
+  const sync = opts.sync !== undefined ? opts.sync : storage.persistent ? createSyncChannel(`codevid-sync:${opts.dbName ?? DB_NAME}`) : null;
+  currentSync = sync;
 
   const providers: ProviderService = attempt('providers', () => createProviderService(() => settings.value), unavailableProviders);
 
@@ -109,10 +124,20 @@ export async function createServices(opts: CreateServicesOptions = {}): Promise<
   // previews inline CV.lib shortcut code).
   let preview: PreviewService | undefined;
   let shortcuts: ShortcutService | undefined;
-  shortcuts = attempt('shortcuts', () => createShortcutService({ storage, preview: () => preview }), emptyShortcuts);
+  shortcuts = attempt(
+    'shortcuts',
+    () => createShortcutService({ storage, preview: () => preview, onLocalChange: () => sync?.post({ type: 'shortcuts' }) }),
+    emptyShortcuts,
+  );
   preview = attempt('preview', () => createPreviewService({ assets: storage, shortcuts: () => shortcuts }), unavailablePreview);
 
-  const projects = createProjectGateway({ storage, onPersistError: opts.onPersistError, onAssetChanged: opts.onAssetChanged });
+  const projects = createProjectGateway({
+    storage,
+    onPersistError: opts.onPersistError,
+    onAssetChanged: opts.onAssetChanged,
+    onRemoteDelete: opts.onRemoteDelete,
+    sync,
+  });
 
   const finalPreview = preview;
   const finalShortcuts = shortcuts;
@@ -132,7 +157,12 @@ export async function createServices(opts: CreateServicesOptions = {}): Promise<
     unavailableOrchestrator,
   );
 
-  const services: CoreServices = { storage, connection, preview: finalPreview, providers, shortcuts: finalShortcuts, orchestrator, projects };
+  // Another window changed the shortcut library: re-read it (settings are handled by the actions).
+  sync?.subscribe((message) => {
+    if (message.type === 'shortcuts') void finalShortcuts.refresh?.().catch(() => undefined);
+  });
+
+  const services: CoreServices = { storage, connection, preview: finalPreview, providers, shortcuts: finalShortcuts, orchestrator, projects, sync };
   current = services;
   return services;
 }

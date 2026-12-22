@@ -13,7 +13,7 @@ import type { PreviewContext } from './context';
 import { abortReason, onAbort, throwIfAborted } from './errors';
 import { FrameLoader, createHiddenFrame } from './frame';
 import { createLimiter } from './limiter';
-import { addError, appendLog, sanitizeError, sanitizeLog, syntaxErrorsAsSerialized } from './state';
+import { addError, appendLog, sanitizeError, sanitizeInfo, sanitizeLog, syntaxErrorsAsSerialized } from './state';
 import type { SyntaxIssue } from './syntax';
 
 export const MAX_CONCURRENT_HEADLESS = 2;
@@ -50,7 +50,7 @@ export function finalizeReport(raw: unknown, issues: readonly SyntaxIssue[], rea
   const s = (r.stats ?? {}) as Partial<HeadlessReport['stats']>;
   return {
     ok: r.ok === true && issues.length === 0,
-    info: r.info && typeof r.info === 'object' ? r.info : emptyInfo(),
+    info: sanitizeInfo(r.info) ?? emptyInfo(),
     errors: mergeSyntaxErrors(errors, issues),
     logs,
     frames,
@@ -138,10 +138,10 @@ async function runOnce(ctx: PreviewContext, project: PreviewProject, opts: Headl
       message: (m) => {
         switch (m.type) {
           case 'cv:ready':
-            partial.info = m.info;
+            partial.info = sanitizeInfo(m.info) ?? partial.info;
             break;
           case 'cv:started':
-            partial.info = m.info;
+            partial.info = sanitizeInfo(m.info) ?? partial.info;
             partial.startedMs = elapsed();
             break;
           case 'cv:error':

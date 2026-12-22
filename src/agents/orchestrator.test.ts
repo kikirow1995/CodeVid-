@@ -177,6 +177,20 @@ describe('orchestrator: single agent (API)', () => {
     expect(h.projects.get(project.id)!.messages.filter((m) => m.role === 'assistant')).toHaveLength(0);
   });
 
+  it('saves no shortcuts when learning from builds is off', async () => {
+    const project = makeProject();
+    const connection = new FakeConnection(API_CAPS, (spec) => playAgent(spec, BUILD_STEPS, 'Done.'), answers());
+    const h = makeHarness({ project, connection, settings: makeSettings({ learning: { autoLearn: false } }) });
+    const final = await createOrchestrator(h.deps).start(makeRequest(project)).done;
+    expect(final.status).toBe('done');
+    const spec = connection.agentCalls[0];
+    expect(spec.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['search_shortcuts', 'get_shortcut']));
+    expect(spec.tools.map((t) => t.name)).not.toContain('save_shortcut');
+    expect(spec.system).not.toContain('save_shortcut');
+    expect(h.shortcuts.saved).toHaveLength(0);
+    expect(final.learnedShortcuts).toHaveLength(0);
+  });
+
   it('asks to connect Claude when there is no connection', async () => {
     const project = makeProject();
     const h = makeHarness({ project, connection: new FakeConnection(API_CAPS, (spec) => agentResult(spec)) });
@@ -288,6 +302,35 @@ describe('orchestrator: team (API)', () => {
     expect(h.projects.get(project.id)!.title).toBe('Neon Nights');
   });
 
+  it('shows workers stopped with the run as stopped, not failed', async () => {
+    const project = makeProject();
+    const plan = {
+      title: 'Neon Nights',
+      summary: 'Two parts.',
+      contract: 'window.APP = { scenes, audio }',
+      tasks: [
+        { id: 'scenes', role: 'visual', title: 'Scenes', instructions: 'Scenes in scenes.js.', files: ['scenes.js'], dependsOn: [] },
+        { id: 'sound', role: 'audio', title: 'Sound', instructions: 'Audio in audio.js.', files: ['audio.js'], dependsOn: [] },
+      ],
+    };
+    const connection = new FakeConnection(
+      API_CAPS,
+      (spec) => new Promise((resolve) => spec.signal.addEventListener('abort', () => resolve(agentResult(spec, { stopReason: 'cancelled', text: '' })), { once: true })),
+      answers({ router: { kind: 'video', complexity: 'moderate', agents: 2, needs: NEEDS, explanation: 'A two-part promo.' }, plan }),
+    );
+    const h = makeHarness({ project, connection });
+    const handle = createOrchestrator(h.deps).start(makeRequest(project));
+    await waitFor(() => connection.agentCalls.length === 2);
+    handle.cancel();
+    const final = await handle.done;
+    expect(final.status).toBe('cancelled');
+    const workers = final.agents.filter((a) => a.role === 'visual' || a.role === 'audio');
+    expect(workers.map((a) => [a.role, a.status, a.error])).toEqual([
+      ['visual', 'cancelled', undefined],
+      ['audio', 'cancelled', undefined],
+    ]);
+  });
+
   it('falls back to a single builder when the plan is unusable', async () => {
     const project = makeProject();
     const connection = new FakeConnection(
@@ -351,6 +394,19 @@ describe('orchestrator: QA fix rounds', () => {
     expect(connection.completeCalls.some((r) => schemaKind(r) === 'review')).toBe(false);
   });
 
+  it('shows a review without a verdict as a failed review, not a passing one', async () => {
+    const project = makeProject();
+    const connection = new FakeConnection(API_CAPS, (spec) => playAgent(spec, BUILD_STEPS, 'Built.'), answers({ review: { summary: 'Thinking took all the room' } }));
+    const h = makeHarness({ project, connection });
+    const final = await createOrchestrator(h.deps).start(makeRequest(project)).done;
+    expect(final.status).toBe('done');
+    const call = final.agents.find((a) => a.role === 'qa')?.toolCalls.find((c) => c.name === 'visual_review');
+    expect(call?.status).toBe('error');
+    expect(call?.summary).toMatch(/no usable verdict/);
+    expect(final.log.some((l) => l.level === 'warn' && /visual review failed/.test(l.message))).toBe(true);
+    expect(final.qa?.review).toBeUndefined();
+  });
+
   it('reports a preview that cannot run instead of "fixing" it', async () => {
     const project = makeProject();
     const connection = new FakeConnection(API_CAPS, (spec) => playAgent(spec, BUILD_STEPS, 'Built.'), answers());
@@ -362,6 +418,39 @@ describe('orchestrator: QA fix rounds', () => {
     expect(final.qa?.ok).toBe(false);
     expect(final.qa?.warnings[0]).toContain('did not load');
     expect(final.summary).toContain("couldn't run the automatic check");
+  });
+});
+
+describe('orchestrator: shortcut stats', () => {
+  const OLD_JS = { path: 'old.js', content: 'CV.lib.oldThing();\n', updatedAt: 1 };
+  const USES_RING = "CV.start(async () => {\n  CV.lib.glowRing({ radius: 200 });\n});\n";
+
+  it('credits only the shortcuts used in the files this run wrote, with a win when the check passed', async () => {
+    const project = makeProject({ files: { 'old.js': OLD_JS } });
+    const connection = new FakeConnection(API_CAPS, (spec) => playAgent(spec, [BUILD_STEPS[1], { tool: 'write_file', input: { path: 'main.js', content: USES_RING } }], 'Done.'), answers());
+    const h = makeHarness({ project, connection });
+    const final = await createOrchestrator(h.deps).start(makeRequest(project)).done;
+    expect(final.qa?.ok).toBe(true);
+    expect(h.shortcuts.uses).toEqual([{ names: ['glowRing'], outcome: 'win' }]);
+  });
+
+  it('records a loss when the final check still fails', async () => {
+    const project = makeProject({ files: { 'old.js': OLD_JS } });
+    const connection = new FakeConnection(API_CAPS, (spec, n) => playAgent(spec, n === 1 ? [BUILD_STEPS[1], { tool: 'write_file', input: { path: 'main.js', content: USES_RING } }] : [], 'Done.'), answers());
+    const h = makeHarness({ project, connection, settings: makeSettings({ qa: { maxFixRounds: 1 } }) });
+    h.preview.reports = [headlessReport({ errorMessages: ['TypeError: CV.lib.glowRing is not a function'] })];
+    const final = await createOrchestrator(h.deps).start(makeRequest(project)).done;
+    expect(final.qa?.ok).toBe(false);
+    expect(h.shortcuts.uses).toEqual([{ names: ['glowRing'], outcome: 'loss' }]);
+  });
+
+  it('records no outcome when the check could not run', async () => {
+    const project = makeProject();
+    const connection = new FakeConnection(API_CAPS, (spec) => playAgent(spec, [BUILD_STEPS[1], { tool: 'write_file', input: { path: 'main.js', content: USES_RING } }], 'Done.'), answers());
+    const h = makeHarness({ project, connection });
+    h.preview.reports = [new Error('The preview frame did not load')];
+    await createOrchestrator(h.deps).start(makeRequest(project)).done;
+    expect(h.shortcuts.uses).toEqual([{ names: ['glowRing'], outcome: undefined }]);
   });
 });
 
@@ -408,6 +497,25 @@ describe('orchestrator: cancellation', () => {
     const final = await handle.done;
     expect(final.status).toBe('cancelled');
     expect(final.agents.every((a) => a.status !== 'running')).toBe(true);
+  });
+
+  it('a Stop while the finished build is being named keeps its version and reply', async () => {
+    const project = makeProject();
+    const reply = answers();
+    const connection = new FakeConnection(API_CAPS, (spec) => playAgent(spec, BUILD_STEPS, 'Your neon title is ready.'), (req) => (schemaKind(req) === 'title' ? new Promise<CompleteResult>(() => {}) : reply(req)));
+    const h = makeHarness({ project, connection });
+    const handle = createOrchestrator(h.deps).start(makeRequest(project));
+    await waitFor(() => connection.completeCalls.some((r) => schemaKind(r) === 'title'));
+    handle.cancel();
+    const final = await handle.done;
+
+    expect(final.status).toBe('done');
+    const p = h.projects.get(project.id)!;
+    expect(p.versions).toHaveLength(1);
+    expect(p.versions[0].label).not.toMatch(/stopped/);
+    expect(p.title).not.toBe(project.title); // the heuristic title
+    expect(p.messages.filter((m) => m.role === 'assistant').map((m) => m.text)).toEqual(['Your neon title is ready.']);
+    expect(final.summary).toBe('Your neon title is ready.');
   });
 
   it('cancels while routing', async () => {
@@ -484,6 +592,36 @@ describe('orchestrator: media jobs', () => {
     expect(final.summary).not.toMatch(/still generating|couldn't generate/);
   });
 
+  it('ends with no pending count while a generation from a fix round is still running', async () => {
+    const project = makeProject();
+    const BUGGY = "CV.start(async () => {\n  const label = 'BUG';\n});\n";
+    const connection = new FakeConnection(
+      API_CAPS,
+      (spec, n) =>
+        n === 1
+          ? playAgent(spec, [BUILD_STEPS[1], { tool: 'write_file', input: { path: 'main.js', content: BUGGY } }], 'First pass done.')
+          : playAgent(spec, [{ tool: 'generate_image', input: { name: 'neon-city.png', prompt: 'A neon city at night' } }, { tool: 'edit_file', input: { path: 'main.js', find: "'BUG'", replace: "'FIXED'" } }], 'Fixed it.'),
+      answers(),
+    );
+    const h = makeHarness({ project, connection });
+    h.providers.available.add('image');
+    h.providers.autoResolve = false;
+    h.preview.reports = [headlessReport({ errorMessages: ['ReferenceError: foo is not defined'] }), headlessReport()];
+    const updates: RunState[] = [];
+    const final = await createOrchestrator(h.deps).start(makeRequest(project), { onUpdate: (r) => updates.push(r) }).done;
+
+    expect(final.status).toBe('done');
+    expect(h.projects.get(project.id)!.assets[0]).toMatchObject({ name: 'neon-city.png', status: 'pending' });
+    expect(final.pendingMedia).toBe(0);
+    expect(h.projects.runs.at(-1)).toMatchObject({ status: 'done', pendingMedia: 0 });
+    expect(updates.at(-1)?.pendingMedia).toBe(0);
+    expect(final.summary).toMatch(/neon-city\.png is still generating/);
+
+    // The generation still finishes after the run.
+    h.providers.jobs[0].resolve(h.providers.output('image'));
+    await waitFor(() => h.projects.get(project.id)!.assets[0].status === 'ready');
+  });
+
   it('mentions a failed generation in the reply', async () => {
     const project = makeProject();
     const connection = new FakeConnection(
@@ -532,6 +670,40 @@ describe('orchestrator: Claude-account mode (inline protocol)', () => {
     expect(builder.toolCalls.filter((c) => c.name === 'write_file' && c.status === 'done').length).toBeGreaterThanOrEqual(2);
     // No vision review without image input.
     expect(connection.completeCalls.some((r) => schemaKind(r) === 'review')).toBe(false);
+  });
+
+  it('undoes the files of an answer Claude withdrew and reports the refusal', async () => {
+    const project = makeProject();
+    const answer = `=====FILE: index.html=====\n${INDEX_HTML}=====END FILE=====\n=====FILE: main.js=====\n${MAIN_JS}=====END FILE=====\nHere it is.`;
+    const connection = new FakeConnection(APP_CAPS, (spec) => playInline(spec, answer, { stopReason: 'refusal', text: '', fullText: '', refusal: {} }), answers());
+    const h = makeHarness({ project, connection });
+    const final = await createOrchestrator(h.deps).start(makeRequest(project)).done;
+    expect(final.status).toBe('error');
+    expect(final.error).toMatch(/declined/);
+    expect(h.projects.get(project.id)!.files).toEqual({});
+    expect(h.preview.calls).toHaveLength(0);
+    expect(h.projects.get(project.id)!.messages.filter((m) => m.role === 'assistant')).toHaveLength(0);
+  });
+
+  it('skips SHORTCUT blocks when learning from builds is off', async () => {
+    const project = makeProject();
+    const shortcut = { name: 'neonTitle', kind: 'code', title: 'Neon title', description: 'A glowing title.', whenToUse: 'Neon titles.', tags: ['text'], content: 'function (text, opts = {}) { return CV.text(text, opts); }' };
+    const answer = `=====FILE: index.html=====\n${INDEX_HTML}=====END FILE=====\n=====FILE: main.js=====\n${MAIN_JS}=====END FILE=====\n=====SHORTCUT=====\n${JSON.stringify(shortcut)}\n=====END SHORTCUT=====\nYour neon title is ready.`;
+    const connection = new FakeConnection(APP_CAPS, (spec) => playInline(spec, answer), answers());
+    const off = makeHarness({ project, connection, settings: makeSettings({ learning: { autoLearn: false } }) });
+    const final = await createOrchestrator(off.deps).start(makeRequest(project)).done;
+    expect(final.status).toBe('done');
+    expect(connection.agentCalls).toHaveLength(1); // a skipped block is not an error to fix
+    expect(connection.agentCalls[0].system).not.toContain('=====SHORTCUT=====');
+    expect(off.shortcuts.saved).toHaveLength(0);
+    expect(final.learnedShortcuts).toHaveLength(0);
+    expect(final.summary).toContain('Your neon title is ready.');
+
+    // With learning on, the same answer saves the shortcut.
+    const other = makeProject();
+    const on = makeHarness({ project: other, connection: new FakeConnection(APP_CAPS, (spec) => playInline(spec, answer), answers()) });
+    await createOrchestrator(on.deps).start(makeRequest(other)).done;
+    expect(on.shortcuts.saved.map((s) => s.draft.name)).toEqual(['neonTitle']);
   });
 
   it('runs a team with inline workers that stay inside their own files', async () => {

@@ -68,6 +68,14 @@ const RE = {
 
 const CONTINUE_PHRASE =
   /(to be continued|\[continue[sd]?\]|continu(?:e|ing|ed)\b[^.\n]{0,60}\b(?:next|following|another)\b[^.\n]{0,20}\b(?:message|response|reply|turn|part)|(?:next|following) (?:message|response|reply)[^.\n]{0,40}\bcontinu)/i;
+/** An offer to the user ("happy to continue … just send another message"), not a promise to go on. */
+const OFFER =
+  /\?|\b(?:if you|would you|do you|want me|like me|let me know|just (?:ask|say|send|tell|reply)|ask me|you (?:can|could|might)|feel free|happy to|glad to|send (?:me )?(?:another|a new)|whenever)\b/i;
+
+/** The prose says the answer goes on in the next message (a forgotten CONTINUE marker). */
+export function saysItContinues(prose: string): boolean {
+  return prose.split(/(?<=[.!?])\s+|\n+/).some((sentence) => CONTINUE_PHRASE.test(sentence) && !OFFER.test(sentence));
+}
 
 type Mode =
   | { kind: 'prose' }
@@ -122,8 +130,7 @@ export class InlineParser {
     }
     this.ended = true;
     const truncated = this.truncation();
-    const tailProse = this.proseText.slice(-500);
-    const wantsContinue = this.continueFlag || CONTINUE_PHRASE.test(tailProse);
+    const wantsContinue = this.continueFlag || saysItContinues(this.proseText.slice(-500));
     return { ops: this.drain(), truncated, wantsContinue };
   }
 

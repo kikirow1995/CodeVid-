@@ -142,10 +142,47 @@ describe('memory storage', () => {
     expect(await s.loadSettings()).toBeUndefined();
   });
 
+  it('is closed for good after close(): later writes reject instead of re-creating data (Reset app)', async () => {
+    const s = createMemoryStorage();
+    await s.putProject(project('a'));
+    await s.clearAll();
+    s.close();
+    await expect(s.putProject(project('b'))).rejects.toThrow(/closed/);
+    await expect(s.putRun({ id: 'r', projectId: 'b', startedAt: 1 } as never)).rejects.toThrow(/closed/);
+    await expect(s.saveSettings(DEFAULT_SETTINGS)).rejects.toThrow(/closed/);
+    await expect(s.listProjects()).rejects.toThrow(/closed/);
+  });
+
   it('reports usage without claiming persistence', async () => {
     const s = createMemoryStorage();
     const usage = await s.usage();
     expect(usage.persisted).toBe(false);
     expect(await s.requestPersistence()).toBe(false);
+  });
+});
+
+describe('revisions (several windows on one database)', () => {
+  it('counts saves and refuses a compare-and-set on a changed or deleted project', async () => {
+    const s = createMemoryStorage();
+    expect(await s.putProject(project('p'))).toBe(1);
+    expect(await s.putProject(project('p'), { expectRev: 1 })).toBe(2);
+    expect((await s.getProject('p'))?.rev).toBe(2);
+    expect((await s.listProjects())[0]).not.toHaveProperty('rev');
+    await expect(s.putProject(project('p', { title: 'stale' }), { expectRev: 1 })).rejects.toMatchObject({ name: 'ProjectConflictError', reason: 'changed' });
+    expect((await s.getProject('p'))?.title).toBe('Project p');
+    await s.deleteProject('p');
+    await expect(s.putProject(project('p'), { expectRev: 2 })).rejects.toMatchObject({ name: 'ProjectConflictError', reason: 'deleted' });
+    expect(await s.getProject('p')).toBeUndefined();
+    // Without expectRev a save is unconditional (new projects, imports).
+    expect(await s.putProject(project('p'))).toBe(1);
+  });
+
+  it('updates settings read-modify-write', async () => {
+    const s = createMemoryStorage();
+    await s.saveSettings({ ...structuredClone(DEFAULT_SETTINGS), connection: { mode: 'api' } });
+    const stored = await s.updateSettings!((cur) => ({ ...cur!, onboarded: true }));
+    expect(stored.onboarded).toBe(true);
+    expect(stored.connection).toEqual({ mode: 'api' });
+    expect((await s.loadSettings())?.onboarded).toBe(true);
   });
 });

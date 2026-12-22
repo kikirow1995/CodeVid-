@@ -156,7 +156,7 @@
   transition: background var(--dur-2) var(--ease), color var(--dur-2), box-shadow var(--dur-2), transform var(--dur-1) var(--ease);
 }
 .pj-composer__go--ready {
-  background: linear-gradient(135deg, #ff8a3d 0%, var(--accent) 52%, #e8265a 100%);
+  background: var(--accent-fill-gradient);
   color: var(--on-accent);
   box-shadow: 0 8px 22px rgba(255, 79, 63, 0.32);
 }

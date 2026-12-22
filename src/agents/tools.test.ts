@@ -35,6 +35,7 @@ function setup(o: { owned?: string[]; files?: Record<string, string>; media?: st
     vision: false,
     readLimit: 200,
     shortcutStatus: () => 'pending',
+    learning: () => true,
     secrets: () => [KEY],
     defaultStyle: 'auto',
     hooks: {

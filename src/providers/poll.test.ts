@@ -61,6 +61,42 @@ describe('poll', () => {
     expect(flaky.status).toBe(502);
   });
 
+  it('rides out one check timing out (or a gateway 408/504) while the job is still running', async () => {
+    const job = startJob(undefined, 60_000, 'fal');
+    let round = 0;
+    const value = await poll(
+      async () => {
+        round++;
+        // A single slow request (http.ts per-request timeout) and a gateway 504 both map to 'timeout'.
+        if (round === 1) throw new ProviderError('timeout', 'fal.ai took too long (over 1 min).', { provider: 'fal' });
+        if (round === 2) throw new ProviderError('timeout', 'fal.ai took too long.', { provider: 'fal', status: 504 });
+        return { done: true, value: round };
+      },
+      { ...base, signal: job.signal },
+    );
+    job.dispose();
+    expect(value).toBe(3);
+  });
+
+  it('stops at the job deadline instead of retrying it', async () => {
+    const job = startJob(undefined, 20, 'fal');
+    let calls = 0;
+    const error = await failure(
+      poll(
+        async () => {
+          calls++;
+          // Like http.ts: a request cut off by the job deadline rethrows the job's own reason.
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          throw job.signal.reason;
+        },
+        { ...base, signal: job.signal, timeoutMs: 60_000 },
+      ),
+    );
+    job.dispose();
+    expect(error.code).toBe('timeout');
+    expect(calls).toBe(1);
+  });
+
   it('stops with cancelled when the signal aborts mid-wait', async () => {
     const controller = new AbortController();
     const job = startJob(controller.signal, 60_000, 'gemini');

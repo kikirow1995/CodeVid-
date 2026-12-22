@@ -28,7 +28,7 @@
   cursor: not-allowed;
 }
 .k-btn--primary {
-  --k-btn-bg: var(--accent);
+  --k-btn-bg: var(--accent-fill);
   --k-btn-fg: var(--on-accent);
   --k-btn-bd: transparent;
 }
@@ -640,6 +640,9 @@ button.k-list-item:hover {
 }
 .k-sheet__title {
   flex: 1;
+  /* Names without spaces (file names, AI titles) wrap instead of pushing the close button out. */
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-family: var(--font-display);
   font-size: var(--fs-lg);
   font-weight: 650;
@@ -662,6 +665,7 @@ button.k-list-item:hover {
 .k-dialog__message {
   color: var(--muted);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* ───────────── Markdown / code ───────────── */

@@ -164,11 +164,12 @@ describe('assembleDocument — escaping and source URLs', () => {
         { bundles: { core: 'var x="</SCRIPT>";' }, libs: [{ name: 'evil', code: 'function(){return "</script>"}' }] },
       ),
     );
-    // A real HTML parser sees exactly the three scripts we wrote (runtime, lib, main.js), each intact.
+    // A real HTML parser sees exactly the four scripts we wrote (loop guard, runtime, lib, main.js), each intact.
     const parsed = new DOMParser().parseFromString(html, 'text/html');
     const scripts = [...parsed.querySelectorAll('script')];
-    expect(scripts).toHaveLength(3);
-    expect(scripts[2].textContent).toContain('const s = "<\\/script><script>alert(1)<\\/script>";');
+    expect(scripts).toHaveLength(4);
+    expect(scripts[0].textContent).toContain('//# sourceURL=codevid-loop-guard.js');
+    expect(scripts[3].textContent).toContain('const s = "<\\/script><script>alert(1)<\\/script>";');
     expect(parsed.querySelectorAll('style')[1].textContent).toContain('content:"<\\/style>"');
     expect(html).toContain('var x="<\\/SCRIPT>";');
     expect(html).toContain('content:"<\\/style>"');

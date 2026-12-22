@@ -10,7 +10,22 @@ import type { RunDecision } from '../../types';
 import { inlineProtocol } from './inline';
 import { kindGuide } from './kinds';
 import { type BuildRole, INTEGRATOR_RULES, ROLE_IDENTITY, STUDIO, TEAM_RULES, WORKER_ROLES } from './roles';
-import { CODE_RULES, FILE_TOOLS, FINAL_NOTE, MEDIA, META_TOOL, PROJECT_FORMAT, QUALITY_BAR, SHORTCUTS_INLINE, SHORTCUTS_TOOLS, VERIFY_INLINE, VERIFY_TOOLS, VERIFY_WORKER } from './sections';
+import {
+  CODE_RULES,
+  FILE_TOOLS,
+  FINAL_NOTE,
+  MEDIA,
+  META_TOOL,
+  PROJECT_FORMAT,
+  QUALITY_BAR,
+  SAVE_SHORTCUT_INLINE,
+  SAVE_SHORTCUT_TOOLS,
+  SHORTCUTS_INLINE,
+  SHORTCUTS_TOOLS,
+  VERIFY_INLINE,
+  VERIFY_TOOLS,
+  VERIFY_WORKER,
+} from './sections';
 
 export interface SystemPromptOptions {
   role: BuildRole;
@@ -18,6 +33,8 @@ export interface SystemPromptOptions {
   protocol: 'tools' | 'inline';
   /** Inline protocol: the light read tools are offered. */
   readTools?: boolean;
+  /** Agents may save shortcuts (settings.learning.autoLearn). Default true. */
+  learning?: boolean;
   /** Packed CV reference (see reference.ts). */
   reference: string;
 }
@@ -34,7 +51,10 @@ export function isWorkerRole(role: string): boolean {
 export function systemInstructions(o: Omit<SystemPromptOptions, 'reference'>): { head: string; tail: string } {
   const tools = o.protocol === 'tools';
   const worker = isWorkerRole(o.role);
-  const files = tools ? (worker ? FILE_TOOLS : `${FILE_TOOLS}\n\n${META_TOOL}`) : inlineProtocol(o.readTools ?? true);
+  const learning = o.learning ?? true;
+  const files = tools ? (worker ? FILE_TOOLS : `${FILE_TOOLS}\n\n${META_TOOL}`) : inlineProtocol(o.readTools ?? true, learning);
+  const shortcuts = tools ? SHORTCUTS_TOOLS : SHORTCUTS_INLINE;
+  const saving = tools ? SAVE_SHORTCUT_TOOLS : SAVE_SHORTCUT_INLINE;
   const tail = [
     ROLE_IDENTITY[o.role],
     PROJECT_FORMAT,
@@ -42,7 +62,7 @@ export function systemInstructions(o: Omit<SystemPromptOptions, 'reference'>): {
     QUALITY_BAR,
     CODE_RULES,
     files,
-    tools ? SHORTCUTS_TOOLS : SHORTCUTS_INLINE,
+    learning ? `${shortcuts}\n${saving}` : shortcuts,
     MEDIA,
     worker ? TEAM_RULES : o.role === 'integrator' ? INTEGRATOR_RULES : '',
     worker ? VERIFY_WORKER : tools ? VERIFY_TOOLS : VERIFY_INLINE,

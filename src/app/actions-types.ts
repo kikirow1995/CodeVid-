@@ -72,6 +72,11 @@ export interface AppActions {
   updateProject(id: ID, patch: Partial<Pick<Project, 'title' | 'kind' | 'style' | 'aspect' | 'durationSec' | 'description'>>): Promise<void>;
   duplicateProject(id: ID): Promise<Project | null>;
   deleteProject(id: ID): Promise<void>;
+  /**
+   * Exception to the rule above: REJECTS (without a toast) when the file can't be written (invalid
+   * path, over 2 MB, file limit, project gone), with a readable message. The caller shows it and
+   * keeps the user's text; resolving means the write is in the project.
+   */
   writeFile(projectId: ID, path: string, content: string): Promise<void>;
   deleteFile(projectId: ID, path: string): Promise<void>;
   restoreVersion(projectId: ID, versionId: ID): Promise<void>;

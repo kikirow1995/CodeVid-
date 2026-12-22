@@ -4,6 +4,7 @@
  * unchanged agents/logs keep their identity (cheap memoization in the UI). Emission is throttled
  * (~10/s, leading + trailing); terminal states flush immediately.
  */
+import { isLongPrompt } from '../claude';
 import type { AgentState, RunLogEntry, RunState, RunStatus, TokenUsage } from '../types';
 import { ZERO_USAGE } from '../types';
 import { addUsage } from './util';
@@ -13,6 +14,8 @@ const MAX_LOG = 300;
 
 export interface UsageRecord {
   model: string;
+  /** Requests billed at the model's long-prompt rate card (their prompt was long enough). */
+  longPrompt: boolean;
   usage: TokenUsage;
 }
 
@@ -22,8 +25,12 @@ export class RunStore {
   private lastEmitAt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
-  /** Token usage per agent (live) and for one-shot calls; run.usage is their sum. */
-  private agentUsage = new Map<string, UsageRecord>();
+  /**
+   * Token usage per agent, model and rate card (live), and for one-shot calls; run.usage is their
+   * sum. Per model because one session can span several (a refusal fallback answers on another
+   * model), per rate card because a model can price long prompts higher (decided per request).
+   */
+  private agentUsage = new Map<string, Map<string, UsageRecord>>();
   private callUsage: UsageRecord[] = [];
 
   constructor(
@@ -87,47 +94,80 @@ export class RunStore {
 
   // ── usage accounting
 
-  /** Live increment from AgentEvents.onUsage. */
+  /** Live increment from AgentEvents.onUsage: one request's usage, on the model that produced it. */
   addAgentUsage(agentId: string, model: string, usage: TokenUsage): void {
-    const rec = this.agentUsage.get(agentId);
-    this.agentUsage.set(agentId, { model: rec?.model ?? model, usage: addUsage(rec?.usage ?? ZERO_USAGE, usage) });
+    const longPrompt = isLongPrompt(model, usage);
+    const records = new Map(this.agentUsage.get(agentId));
+    const key = recordKey(model, longPrompt);
+    records.set(key, { model, longPrompt, usage: addUsage(records.get(key)?.usage ?? ZERO_USAGE, usage) });
+    this.agentUsage.set(agentId, records);
     this.syncUsage(agentId);
   }
 
-  /** Authoritative usage for an agent session (AgentResult.usage), added to earlier sessions of the same agent. */
+  /**
+   * Authoritative usage for an agent session (AgentResult.usage). What was counted live during the
+   * session keeps its split by model and rate card; only the difference to the session's total is
+   * booked, on the model that finished the session.
+   */
   settleAgentUsage(agentId: string, model: string, sessionUsage: TokenUsage, liveDuringSession: TokenUsage): void {
-    const rec = this.agentUsage.get(agentId);
-    const before = rec ? subtract(rec.usage, liveDuringSession) : ZERO_USAGE;
-    this.agentUsage.set(agentId, { model, usage: addUsage(before, sessionUsage) });
+    const records = new Map(this.agentUsage.get(agentId));
+    const finalKey = recordKey(model, false);
+    const keys = [finalKey, ...[...records.keys()].filter((k) => k !== finalKey)];
+    const bump = (key: string, field: UsageField, by: number) => {
+      const rec = records.get(key) ?? { model, longPrompt: false, usage: ZERO_USAGE };
+      records.set(key, { ...rec, usage: { ...rec.usage, [field]: rec.usage[field] + by } });
+    };
+    for (const field of USAGE_FIELDS) {
+      let diff = sessionUsage[field] - liveDuringSession[field];
+      if (diff > 0) bump(finalKey, field, diff);
+      // Counted more live than the session reports: take it back, final model first.
+      for (const key of keys) {
+        if (diff >= 0) break;
+        const take = Math.min(records.get(key)?.usage[field] ?? 0, -diff);
+        if (take > 0) bump(key, field, -take);
+        diff += take;
+      }
+    }
+    this.agentUsage.set(agentId, records);
     this.syncUsage(agentId);
   }
 
   agentUsageOf(agentId: string): TokenUsage {
-    return this.agentUsage.get(agentId)?.usage ?? ZERO_USAGE;
+    return sumUsage([...(this.agentUsage.get(agentId)?.values() ?? [])].map((r) => r.usage));
   }
 
+  /** One-shot call usage (a single request, or its refusal-fallback parts summed). */
   addCallUsage(model: string, usage: TokenUsage | undefined, agentId?: string): void {
     if (!usage) return;
     if (agentId) {
       this.addAgentUsage(agentId, model, usage);
       return;
     }
-    this.callUsage.push({ model, usage });
+    this.callUsage.push({ model, longPrompt: isLongPrompt(model, usage), usage });
     this.syncUsage();
   }
 
-  /** Usage grouped by model (cost estimates). */
+  /** Usage grouped by model and rate card (cost estimates). */
+  usageByRate(): UsageRecord[] {
+    const out = new Map<string, UsageRecord>();
+    for (const r of [...[...this.agentUsage.values()].flatMap((records) => [...records.values()]), ...this.callUsage]) {
+      const key = recordKey(r.model, r.longPrompt);
+      out.set(key, { ...r, usage: addUsage(out.get(key)?.usage ?? ZERO_USAGE, r.usage) });
+    }
+    return [...out.values()];
+  }
+
+  /** Usage grouped by model. */
   usageByModel(): Map<string, TokenUsage> {
     const out = new Map<string, TokenUsage>();
-    for (const r of [...this.agentUsage.values(), ...this.callUsage]) out.set(r.model, addUsage(out.get(r.model) ?? ZERO_USAGE, r.usage));
+    for (const r of this.usageByRate()) out.set(r.model, addUsage(out.get(r.model) ?? ZERO_USAGE, r.usage));
     return out;
   }
 
   private syncUsage(agentId?: string): void {
     let total: TokenUsage = ZERO_USAGE;
-    for (const r of this.agentUsage.values()) total = addUsage(total, r.usage);
-    for (const r of this.callUsage) total = addUsage(total, r.usage);
-    const agentUsage = agentId ? this.agentUsage.get(agentId)?.usage : undefined;
+    for (const r of this.usageByRate()) total = addUsage(total, r.usage);
+    const agentUsage = agentId && this.agentUsage.has(agentId) ? this.agentUsageOf(agentId) : undefined;
     this.update((s) => {
       let agents = s.agents;
       if (agentId && agentUsage) {
@@ -181,11 +221,15 @@ export class RunStore {
   }
 }
 
-function subtract(a: TokenUsage, b: TokenUsage): TokenUsage {
-  return {
-    input: Math.max(0, a.input - b.input),
-    output: Math.max(0, a.output - b.output),
-    cacheRead: Math.max(0, a.cacheRead - b.cacheRead),
-    cacheWrite: Math.max(0, a.cacheWrite - b.cacheWrite),
-  };
+const USAGE_FIELDS = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
+type UsageField = (typeof USAGE_FIELDS)[number];
+
+function recordKey(model: string, longPrompt: boolean): string {
+  return longPrompt ? `${model}\u0000long` : model;
+}
+
+function sumUsage(parts: Iterable<TokenUsage>): TokenUsage {
+  let total: TokenUsage = ZERO_USAGE;
+  for (const u of parts) total = addUsage(total, u);
+  return total;
 }

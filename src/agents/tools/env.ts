@@ -29,6 +29,11 @@ export interface ToolEnv {
   readLimit: number;
   /** Status for shortcuts the agent saves. */
   shortcutStatus(): 'active' | 'pending';
+  /**
+   * The agent may save shortcuts: the user lets CodeVid learn from builds
+   * (settings.learning.autoLearn). Off, no save_shortcut tool is offered and SHORTCUT blocks are skipped.
+   */
+  learning(): boolean;
   /** Configured API keys (never written anywhere). */
   secrets(): string[];
   defaultStyle: StyleId;

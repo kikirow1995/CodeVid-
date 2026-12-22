@@ -11,14 +11,18 @@
   --line-strong: #3a3f4c;
   --scrim: rgba(5, 6, 9, 0.62);
 
-  /* text */
+  /* text (each ≥ 4.5:1 on every surface up to --raised-2) */
   --text: #f2f3f5;
   --muted: #9aa0ad;
-  --faint: #6b7180;
+  --faint: #8a90a0;
 
   /* brand & status */
+  /* --accent marks, rings and text on dark surfaces; fills that carry --on-accent text use
+     --accent-fill (white on it 4.8:1, on --accent only 3.3:1) and --accent-press (5.7:1). */
   --accent: #ff4f3f;
-  --accent-press: #e8402f;
+  --accent-fill: #d4382a;
+  --accent-press: #bd3326;
+  --accent-fill-gradient: linear-gradient(135deg, #c0501e 0%, var(--accent-fill) 52%, #c81f50 100%);
   --accent-soft: rgba(255, 79, 63, 0.14);
   --on-accent: #ffffff;
   --teal: #2ec4b6;

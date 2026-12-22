@@ -3,12 +3,13 @@
  * answer. Operations are applied while the answer streams (shown in the feed as tool calls), a
  * re-sent stream doesn't apply anything twice, and when an answer is cut off, says it continues,
  * or had failed operations, a follow-up call continues from the project's current state.
+ * A refused answer is withdrawn by the runtime: its file changes are undone and its text dropped.
  */
-import type { AgentResult } from '../services';
+import type { AgentContentBlock, AgentImage, AgentMessage, AgentResult } from '../services';
 import { applyInlineOp, opAsToolCall, opSignature } from './inline-ops';
 import { type InlineOp, InlineParser, type InlineTruncation } from './inline-protocol';
 import { checkFile } from './lint';
-import { extensionOf } from './paths';
+import { extensionOf, normalizePath } from './paths';
 import { scrubSecrets } from './secrets';
 import { type SessionDeps, type SessionResult, type SessionSpec, settleSession } from './session';
 import { instrumentTools, type ToolEnv } from './tools';
@@ -42,12 +43,25 @@ export interface InlineSessionResult extends SessionResult {
   notes: string[];
 }
 
-/** Feeds parsed operations into the project in order and mirrors them as tool calls. */
+/**
+ * Feeds parsed operations into the project in order and mirrors them as tool calls. One per
+ * answer: it remembers what the answer changed so a withdrawn (refused) answer can be undone, and
+ * reports file changes to the run only once the answer stands (`commit`).
+ */
 class OpApplier {
   private chain: Promise<void> = Promise.resolve();
   private open: { id: string; saturated: boolean } | null = null;
   readonly errors: string[] = [];
   readonly notes: string[] = [];
+  /** File operations applied by this answer. */
+  changedFiles = 0;
+  /** Content of each file before this answer first changed it (null: the file didn't exist). */
+  private readonly before = new Map<string, string | null>();
+  /** File changes held back until the answer stands. */
+  private readonly changes: { path: string; change: 'write' | 'edit' | 'delete' }[] = [];
+  /** Paths this answer added to `written`. */
+  private readonly added: string[] = [];
+  private readonly opEnv: ToolEnv;
 
   constructor(
     private readonly env: ToolEnv,
@@ -55,7 +69,19 @@ class OpApplier {
     private readonly applied: Set<string>,
     private readonly written: string[],
     private readonly signal: AbortSignal,
-  ) {}
+  ) {
+    const hooks = env.hooks;
+    this.opEnv = {
+      ...env,
+      hooks: {
+        fileChanged: (path, change) => this.changes.push({ path, change }),
+        shortcutUsed: (name) => hooks.shortcutUsed(name),
+        shortcutSaved: (info) => hooks.shortcutSaved(info),
+        log: (level, message) => hooks.log(level, message),
+        runPreview: (opts) => hooks.runPreview(opts),
+      },
+    };
+  }
 
   /** Call after every parser push with the operations it returned. */
   sync(parser: InlineParser, ops: InlineOp[]): void {
@@ -92,6 +118,35 @@ class OpApplier {
     return this.chain;
   }
 
+  /** The answer stands: report its file changes to the run. */
+  commit(): void {
+    for (const { path, change } of this.changes.splice(0)) this.env.hooks.fileChanged(path, change);
+  }
+
+  /** The answer was withdrawn: put back the files it changed. Returns the paths restored. */
+  async revert(): Promise<string[]> {
+    const { projects, projectId } = this.env;
+    const restored: string[] = [];
+    for (const [path, content] of this.before) {
+      const now = projects.get(projectId)?.files[path]?.content;
+      if (now === (content ?? undefined)) continue;
+      try {
+        if (content === null) await projects.deleteFile(projectId, path);
+        else await projects.writeFile(projectId, path, content);
+        restored.push(path);
+      } catch {
+        // Couldn't put it back: the change stays, so the run must know about it.
+        this.env.hooks.fileChanged(path, content === null ? 'write' : 'edit');
+      }
+    }
+    this.changes.length = 0;
+    for (const path of this.added) {
+      const i = this.written.indexOf(path);
+      if (i >= 0) this.written.splice(i, 1);
+    }
+    return restored;
+  }
+
   private async apply(op: InlineOp, callId: string): Promise<void> {
     // A stream that keeps going after the run was stopped must not change the project.
     if (this.signal.aborted) {
@@ -103,16 +158,27 @@ class OpApplier {
       this.tracker.syntheticEnd(callId, 'Already applied', false);
       return;
     }
-    const r = await applyInlineOp(op, this.env);
+    if (op.type === 'file' || op.type === 'edit' || op.type === 'delete') this.remember(op.path);
+    const r = await applyInlineOp(op, this.opEnv);
     if (r.ok) {
       this.applied.add(sig);
-      if (r.path && !this.written.includes(r.path)) this.written.push(r.path);
+      if (op.type === 'file' || op.type === 'edit' || op.type === 'delete') this.changedFiles++;
+      if (r.path && !this.written.includes(r.path)) {
+        this.written.push(r.path);
+        this.added.push(r.path);
+      }
       if (r.note) this.notes.push(r.note);
       this.tracker.syntheticEnd(callId, r.summary, false, r.preview);
     } else {
       this.errors.push(r.error);
       this.tracker.syntheticEnd(callId, truncate(r.error, 200), true);
     }
+  }
+
+  private remember(rawPath: string): void {
+    const p = normalizePath(rawPath);
+    if (!p.ok || this.before.has(p.path)) return;
+    this.before.set(p.path, this.env.projects.get(this.env.projectId)?.files[p.path]?.content ?? null);
   }
 }
 
@@ -149,6 +215,8 @@ export async function runInlineSession(deps: SessionDeps, spec: InlineSessionSpe
   const notes: string[] = [];
   let errors: string[] = [];
   let messages = spec.messages;
+  // Every call is a fresh conversation: continuations need the first turn's images again.
+  const images = imagesOf(spec.messages);
   let shownBefore = '';
   let lastText = '';
   let nudged = false;
@@ -212,6 +280,7 @@ export async function runInlineSession(deps: SessionDeps, spec: InlineSessionSpe
       }), deps.signal);
     } catch (e) {
       await applier.idle();
+      applier.commit();
       tracker.settleOpenCalls('error');
       if (isCancelled(e, deps.signal)) {
         tracker.setStatus('cancelled');
@@ -220,6 +289,17 @@ export async function runInlineSession(deps: SessionDeps, spec: InlineSessionSpe
       const error = scrubSecrets(friendlyError(e), deps.secrets());
       tracker.setStatus('error', error);
       return { ok: false, text: lastText, stopReason: 'error', error, modelUsed: spec.model, written, errors: [...errors], notes };
+    }
+
+    if (result.stopReason === 'refusal') {
+      // The runtime withdraws a refused answer: nothing it wrote or said stands.
+      applier.abandonOpen('Withdrawn');
+      await applier.idle();
+      const undone = await applier.revert();
+      if (undone.length) deps.log('warn', `${tracker.title}: Claude withdrew its answer, so its changes to ${undone.join(', ')} were undone.`);
+      tracker.setText(shownBefore.trim());
+      last = settleSession(deps, spec, { ...result, text: '', fullText: '' });
+      return { ...last, text: lastText, written, errors: [...errors], notes };
     }
 
     // The adapter may not have streamed everything (or anything): catch up from the final text.
@@ -237,11 +317,13 @@ export async function runInlineSession(deps: SessionDeps, spec: InlineSessionSpe
     }
     if (cutOff) applier.abandonOpen(`Cut off — ${cutOff.path ?? cutOff.kind} continues in the next part`);
     await applier.idle();
+    applier.commit();
     notes.push(...applier.notes);
     errors = applier.errors.slice();
 
     const prose = parser.prose.trim();
-    if (prose) lastText = prose;
+    // The note for the user: a continuation that changed nothing doesn't replace an earlier one.
+    if (prose && (applier.changedFiles > 0 || !lastText)) lastText = prose;
     shownBefore = `${shownBefore}${prose ? `${prose}\n\n` : ''}`;
 
     // Settle usage/turns/status for this call (throws CancelledError when cancelled).
@@ -261,9 +343,26 @@ export async function runInlineSession(deps: SessionDeps, spec: InlineSessionSpe
       break;
     }
     deps.log('info', `${tracker.title}: continuing (part ${call + 1})…`);
-    messages = [{ role: 'user', content: spec.continuation({ written: [...written], cutOff: cutOff ? { kind: cutOff.kind, path: cutOff.path } : undefined, errors: [...errors, ...renamed] }) }];
+    const next = spec.continuation({ written: [...written], cutOff: cutOff ? { kind: cutOff.kind, path: cutOff.path } : undefined, errors: [...errors, ...renamed] });
+    messages = [userTurn(next, images)];
   }
 
   tracker.setText(shownBefore.trim());
   return { ...(last as SessionResult), text: lastText, written, errors, notes };
+}
+
+/** Images in the user turns (attachments, review frames). */
+function imagesOf(messages: readonly AgentMessage[]): AgentImage[] {
+  const out: AgentImage[] = [];
+  for (const m of messages) {
+    if (m.role !== 'user' || typeof m.content === 'string') continue;
+    for (const b of m.content) if (b.type === 'image') out.push({ mime: b.mime, base64: b.base64 });
+  }
+  return out;
+}
+
+function userTurn(text: string, images: readonly AgentImage[]): AgentMessage {
+  if (!images.length) return { role: 'user', content: text };
+  const content: AgentContentBlock[] = [{ type: 'text', text }, ...images.map((i) => ({ type: 'image' as const, ...i }))];
+  return { role: 'user', content };
 }

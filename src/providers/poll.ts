@@ -1,5 +1,5 @@
 import type { ProviderId } from '../types';
-import { isProviderError, isTransient, makeError } from './errors';
+import { isProviderError, isTransient, makeError, type ProviderError } from './errors';
 import { sleep, throwIfAborted } from './http';
 
 export type PollResult<T> = { done: true; value: T } | { done: false; progress?: number; message?: string };
@@ -13,8 +13,10 @@ export interface PollOptions {
   maxDelayMs: number;
   /** Delay multiplier per round. */
   factor?: number;
-  /** Consecutive transient failures (network blips, 5xx, 429) tolerated before giving up. */
+  /** Consecutive transient failures (network blips, slow requests, 5xx, 429) tolerated before giving up. */
   maxErrors?: number;
+  /** Which failures are worth retrying (default isTransient). The job signal ending always stops the loop. */
+  retryable?(error: ProviderError): boolean;
   onProgress?(progress: number | undefined, message: string): void;
   /** Message while waiting when the check gives none, e.g. "Rendering video". */
   label: string;
@@ -32,6 +34,7 @@ export async function poll<T>(check: () => Promise<PollResult<T>>, opts: PollOpt
   const started = Date.now();
   const factor = opts.factor ?? 1.5;
   const maxErrors = opts.maxErrors ?? 5;
+  const retryable = opts.retryable ?? isTransient;
   let delay = opts.initialDelayMs;
   let errors = 0;
   for (;;) {
@@ -41,7 +44,9 @@ export async function poll<T>(check: () => Promise<PollResult<T>>, opts: PollOpt
       result = await check();
       errors = 0;
     } catch (error) {
-      if (!isProviderError(error) || !isTransient(error) || ++errors > maxErrors) throw error;
+      // A user cancel or the overall deadline aborts the job signal and ends the loop. A single failed
+      // check (a blip, one request past its own time limit, a gateway 504) does not end the job.
+      if (opts.signal?.aborted || !isProviderError(error) || !retryable(error) || ++errors > maxErrors) throw error;
       result = { done: false, message: `${opts.label} — connection hiccup, retrying…` };
       if (error.retryAfterMs) delay = Math.max(delay, Math.min(error.retryAfterMs, opts.maxDelayMs * 2));
     }

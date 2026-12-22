@@ -181,6 +181,13 @@ describe('finalizeReport', () => {
     expect(r.info.version).toBe('unknown');
     expect(finalizeReport(null, [], 0)).toMatchObject({ ok: false, timedOut: false });
   });
+
+  it('validates the reported info, so QA never reads a forged shape', () => {
+    const r = finalizeReport({ ok: true, info: { uses: 'all', assetsMissing: 'hero.png', fontsFailed: [1, 'Inter'] } }, [], 10);
+    expect(r.info.uses.audio).toBe(false);
+    expect(r.info.assetsMissing).toEqual([]);
+    expect(r.info.fontsFailed).toEqual(['Inter']);
+  });
 });
 
 describe('createLimiter', () => {

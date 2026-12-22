@@ -66,8 +66,49 @@ export function appendLog(list: readonly LogEntry[], entry: LogEntry): LogEntry[
   return next;
 }
 
-function sanitizeInfo(raw: unknown): PreviewInfoReport | undefined {
-  return raw && typeof raw === 'object' ? (raw as PreviewInfoReport) : undefined;
+const MAX_NAMES = 50;
+const MAX_NAME = 300;
+/** Longest timeline the UI accepts from the frame (seconds). */
+export const MAX_INFO_DURATION = 24 * 3600;
+const MAX_STAGE_PX = 16384;
+const BOOT_MODES = new Set<PreviewInfoReport['mode']>(['interactive', 'headless', 'record']);
+
+const flag = (v: unknown): boolean => v === true;
+const positive = (v: unknown, max: number): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(v, max) : undefined);
+const names = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '').slice(0, MAX_NAMES).map((x) => text(x, MAX_NAME)) : [];
+const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
+
+/**
+ * The runtime's info report, every field type-checked and bounded (a missing or malformed field
+ * gets its empty value), or undefined when it is not an object at all.
+ */
+export function sanitizeInfo(raw: unknown): PreviewInfoReport | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const u = record(r.uses);
+  const s = record(r.stage);
+  const width = positive(s.width, MAX_STAGE_PX);
+  const height = positive(s.height, MAX_STAGE_PX);
+  const uses: PreviewInfoReport['uses'] = {
+    three: flag(u.three),
+    audio: flag(u.audio),
+    game: flag(u.game),
+    movie: flag(u.movie),
+    fx: names(u.fx),
+    stage: flag(u.stage),
+    extraCanvases: Math.floor(positive(u.extraCanvases, 1000) ?? 0),
+  };
+  if (typeof u.style === 'string' && u.style) uses.style = text(u.style, 60);
+  return {
+    version: text(r.version, 60) || 'unknown',
+    mode: BOOT_MODES.has(r.mode as PreviewInfoReport['mode']) ? (r.mode as PreviewInfoReport['mode']) : 'interactive',
+    stage: width && height ? { width, height, aspect: positive(s.aspect, MAX_STAGE_PX) ?? width / height } : null,
+    duration: positive(r.duration, MAX_INFO_DURATION),
+    uses,
+    assetsMissing: names(r.assetsMissing),
+    fontsFailed: names(r.fontsFailed),
+  };
 }
 
 export interface ReduceOptions {
@@ -84,8 +125,10 @@ export interface Reduced {
 /** Apply one frame message. Returns the same state object when nothing changed. */
 export function reduceFrameMessage(s: PreviewState, msg: FrameMessage, opts: ReduceOptions = {}): Reduced {
   switch (msg.type) {
-    case 'cv:ready':
-      return { state: { ...s, info: sanitizeInfo(msg.info) ?? s.info, duration: sanitizeInfo(msg.info)?.duration ?? s.duration }, urgent: true };
+    case 'cv:ready': {
+      const info = sanitizeInfo(msg.info);
+      return { state: { ...s, info: info ?? s.info, duration: info?.duration ?? s.duration }, urgent: true };
+    }
     case 'cv:started': {
       const info = sanitizeInfo(msg.info) ?? s.info;
       return { state: { ...s, status: 'running', info, duration: info?.duration ?? s.duration }, urgent: true };

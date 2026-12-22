@@ -151,7 +151,7 @@ function VideoForm({ project, failed, cancelled }: { project: Project; failed?: 
   const [custom, setCustom] = useState(() => Math.round(Math.min(120, Math.max(3, timeline || 10))));
   const duration = useProject && timeline > 0 ? timeline : custom;
   const dims = exportDims(project.aspect, prefs.quality);
-  const usesAudio = previewState.value?.info?.uses.audio;
+  const usesAudio = previewState.value?.info?.uses?.audio;
   const [mp4, setMp4] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
 

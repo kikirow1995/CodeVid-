@@ -11,7 +11,10 @@ export interface ScheduleOptions<T> {
   signal: AbortSignal;
   /** Runs one task; `finished` holds the results of every task completed so far. */
   run(task: PlanTask, finished: ReadonlyMap<string, T>): Promise<T>;
-  /** Result for a task whose run threw (non-cancellation errors). */
+  /**
+   * Result for a task whose run threw while the run goes on. Not called once the run is stopped:
+   * a stopped task has no result, and runTasks throws CancelledError when the rest wound down.
+   */
   onError(task: PlanTask, error: unknown): T;
 }
 
@@ -39,6 +42,8 @@ export async function runTasks<T>(tasks: PlanTask[], opts: ScheduleOptions<T>): 
           try {
             result = await opts.run(task, finished);
           } catch (e) {
+            // Stopping the run is not a task failure (its agent already shows it was stopped).
+            if (opts.signal.aborted) return;
             result = opts.onError(task, e);
           }
           finished.set(task.id, result);

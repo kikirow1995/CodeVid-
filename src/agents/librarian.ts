@@ -1,5 +1,5 @@
 /**
- * Learning after a run: credit the shortcuts the run used (wins when QA passed), then let the
+ * Learning after a run: credit the shortcuts the run used (a win or a loss by the final check), then let the
  * librarian — a cheap model with structured output — propose up to three new library entries
  * from the finished project. Learning never fails a run; problems are logged.
  */
@@ -17,23 +17,31 @@ import { CancelledError, friendlyError, isCancelled, parseLooseJson, truncate, t
 const MAX_ENTRIES = 3;
 const FILES_BYTES_API = 120 * 1024;
 
-/** True when the finished piece passed a check that actually ran. */
-export function qaPassed(rc: RunContext): boolean {
-  return rc.lastCheck?.ran === true && rc.store.get().qa?.ok === true;
+/** The run's outcome for shortcut stats: none when no check ran. */
+function qaOutcome(rc: RunContext): 'win' | 'loss' | undefined {
+  const qa = rc.store.get().qa;
+  if (rc.lastCheck?.ran !== true || !qa) return undefined;
+  return qa.ok ? 'win' : 'loss';
 }
 
-/** Usage stats for the shortcuts this run used (CV.lib references and get_shortcut reads). */
+/**
+ * Usage stats for the shortcuts this run used: CV.lib references in the files it wrote (references
+ * elsewhere in the project are earlier runs' use) and get_shortcut reads. A win when the final
+ * check passed, a loss when it ran and failed.
+ */
 export async function recordShortcutUse(rc: RunContext): Promise<void> {
+  const files = currentProject(rc).files;
+  const written = Object.fromEntries([...rc.changedFiles].filter((path) => files[path]).map((path) => [path, files[path]]));
   let referenced: string[] = [];
   try {
-    referenced = rc.deps.shortcuts.referencedIn(currentProject(rc).files);
+    referenced = rc.deps.shortcuts.referencedIn(written);
   } catch {
     referenced = [];
   }
   const names = uniq([...referenced, ...rc.usedShortcuts]);
   if (!names.length) return;
   try {
-    await rc.deps.shortcuts.recordUse(names, qaPassed(rc) ? 'win' : undefined);
+    await rc.deps.shortcuts.recordUse(names, qaOutcome(rc));
   } catch (e) {
     rc.log('warn', `Couldn't update shortcut stats: ${truncate(friendlyError(e), 160)}`);
   }

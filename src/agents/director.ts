@@ -28,9 +28,20 @@ export interface PlanRequest {
   timeoutMs?: number;
 }
 
-/** The plan, or null when the answer was unusable (the caller falls back to a single builder). */
+/**
+ * Output room for the plan: adaptive thinking (at the lead's effort, up to xhigh) counts toward the
+ * cap, and the plan itself carries every task's instructions.
+ */
+export const PLAN_MAX_TOKENS = 32_000;
+/** Thinking at high effort plus a long plan can take minutes; the director's card streams it. */
+export const PLAN_TIMEOUT_MS = 360_000;
+
+/**
+ * The plan, or null when the answer was unusable (the caller falls back to a single builder).
+ * Throws when the answer was cut off before the plan was complete.
+ */
 export async function planRun(req: PlanRequest): Promise<RunPlan | null> {
-  const res = await withTimeout(req.timeoutMs ?? 240_000, req.signal, (signal) =>
+  const res = await withTimeout(req.timeoutMs ?? PLAN_TIMEOUT_MS, req.signal, (signal) =>
     req.connection.complete({
       model: req.model,
       effort: req.effort,
@@ -38,13 +49,16 @@ export async function planRun(req: PlanRequest): Promise<RunPlan | null> {
       prompt: req.images?.length ? [{ role: 'user', content: [{ type: 'text', text: req.prompt }, ...req.images.map((i) => ({ type: 'image' as const, ...i }))] }] : req.prompt,
       jsonSchema: PLAN_SCHEMA,
       thinking: true,
-      maxTokens: 16_000,
+      maxTokens: PLAN_MAX_TOKENS,
       signal,
       onTextDelta: req.onTextDelta,
     }),
   );
   req.onUsage?.(res.modelUsed || req.model, res.usage);
-  return normalizePlan(res.json ?? parseLooseJson(res.text), { maxTasks: req.maxTasks });
+  const raw = res.json ?? parseLooseJson(res.text);
+  // A cut-off answer never becomes a (partial) plan.
+  if (res.stopReason === 'max_tokens' && raw === undefined) throw new Error('the plan was cut off before it was complete');
+  return normalizePlan(raw, { maxTasks: req.maxTasks });
 }
 
 function str(v: unknown, max: number): string {

@@ -14,7 +14,7 @@ import { SearchIndex, mostUseful, searchShortcuts } from './search';
 import { SEED_MANIFEST_KEY, isPristineBuiltin, planSeeding, readManifest, type SeedManifest } from './seeding';
 import type { SeedShortcut } from './seeds/types';
 import { parseLibrary, serializeLibrary, type ImportedItem } from './transfer';
-import { contentHash, createId, freezeShortcut, isPlainRecord, isShortcutKind, normalizeTags, pushHistory, sameBody, thaw } from './util';
+import { bodyKey, contentHash, createId, freezeShortcut, isPlainRecord, isShortcutKind, normalizeTags, pushHistory, sameBody, thaw } from './util';
 import {
   ShortcutValidationError,
   apiBreak,
@@ -26,6 +26,8 @@ import {
 } from './validate';
 
 export const PROPOSALS_KEY = 'shortcuts:proposals';
+/** Note of proposals made by importing a file (they need approval like learned updates). */
+export const IMPORT_NOTE = 'Imported from a file';
 
 export interface ShortcutServiceOptions {
   storage: Storage;
@@ -38,6 +40,8 @@ export interface ShortcutServiceOptions {
   runtimeCheckMs?: number;
   /** Diagnostics sink (never receives secrets). Default console.warn. */
   log?: (message: string) => void;
+  /** Called after each change made through this service (not after refresh()): tell other windows. */
+  onLocalChange?: () => void;
 }
 
 type Origin = Parameters<ShortcutService['save']>[1];
@@ -97,6 +101,7 @@ export class ShortcutLibrary implements ShortcutService {
   private readonly now: () => number;
   private readonly checkMs: number;
   private readonly log: (message: string) => void;
+  private readonly onLocalChange?: () => void;
 
   private readonly items = new Map<ID, Shortcut>();
   private loading: Promise<void> | null = null;
@@ -113,6 +118,7 @@ export class ShortcutLibrary implements ShortcutService {
     this.now = opts.now || (() => Date.now());
     this.checkMs = opts.runtimeCheckMs ?? 20_000;
     this.log = opts.log || ((m) => console.warn(`[shortcuts] ${m}`));
+    this.onLocalChange = opts.onLocalChange;
   }
 
   // ───────────────────────────── plumbing ─────────────────────────────
@@ -163,8 +169,15 @@ export class ShortcutLibrary implements ShortcutService {
     }
   }
 
-  private emit(): void {
+  private emit(local = true): void {
     this.searchIndex = null;
+    if (local) {
+      try {
+        this.onLocalChange?.();
+      } catch (e) {
+        this.log(`change notice failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     for (const fn of [...this.listeners]) {
       try {
         fn();
@@ -337,6 +350,18 @@ export class ShortcutLibrary implements ShortcutService {
     return () => {
       this.listeners.delete(fn);
     };
+  }
+
+  /**
+   * Re-read the library from storage, after another window (sharing the database) changed it, so
+   * this window neither shows nor writes back older copies of its shortcuts and proposals.
+   */
+  refresh(): Promise<void> {
+    return this.exclusive(async () => {
+      this.loading = null;
+      await this.load();
+      this.emit(false);
+    });
   }
 
   // ───────────────────────────── save (validate → dedupe → store) ─────────────────────────────
@@ -519,6 +544,8 @@ export class ShortcutLibrary implements ShortcutService {
         });
         if (next.sourceRunId) approved.sourceRunId = next.sourceRunId;
         if (next.sourceProjectId) approved.sourceProjectId = next.sourceProjectId;
+        // Code from a file is no longer the shipped built-in: stop labelling it "Built-in".
+        if (target.createdBy === 'builtin' && proposedNote.startsWith(IMPORT_NOTE)) approved.createdBy = next.createdBy === 'ai' ? 'ai' : 'user';
         const saved = await this.persist(approved);
         await this.drop(cur.id);
         this.emit();
@@ -585,14 +612,24 @@ export class ShortcutLibrary implements ShortcutService {
     });
   }
 
-  importJson(json: string): Promise<{ added: number; updated: number; skipped: number }> {
+  /**
+   * Adds the file's new shortcuts. One whose name is taken by a shortcut with a different body is
+   * never applied on its own (a shared file could replace a built-in's code in every project that
+   * uses it, or a user's own work): it becomes a proposed update, counted in `added` and in
+   * `proposed`, that goes live only when approved in the Shortcuts inbox. Conflicts are decided by
+   * name and content only; the file's ids, times and versions are whatever its author wrote.
+   */
+  importJson(json: string): Promise<{ added: number; updated: number; skipped: number; proposed: number }> {
     return this.exclusive(async () => {
       const items = parseLibrary(json);
-      const result = { added: 0, updated: 0, skipped: 0 };
+      const result = { added: 0, updated: 0, skipped: 0, proposed: 0 };
       for (const item of items) {
         try {
           const outcome = await this.importOne(item);
-          result[outcome]++;
+          if (outcome === 'proposed') {
+            result.proposed++;
+            result.added++;
+          } else result[outcome]++;
         } catch (e) {
           result.skipped++;
           this.log(`import skipped ${item.draft.name || 'an item'}: ${e instanceof Error ? e.message : 'error'}`);
@@ -603,11 +640,18 @@ export class ShortcutLibrary implements ShortcutService {
     });
   }
 
-  private async importOne({ draft, meta }: ImportedItem): Promise<'added' | 'updated' | 'skipped'> {
+  /** A waiting proposal for `targetId` with this body already exists. */
+  private hasProposal(targetId: ID, d: ShortcutDraft): boolean {
+    return Object.entries(this.proposals).some(([pid, tid]) => {
+      const p = tid === targetId ? this.items.get(pid) : undefined;
+      return !!p && sameBody(d, p);
+    });
+  }
+
+  private async importOne({ draft, meta }: ImportedItem): Promise<'added' | 'updated' | 'skipped' | 'proposed'> {
     const now = this.now();
     if (validateDraft(draft).length) return 'skipped';
-    const incomingTime = meta.updatedAt || 0;
-    const existing = (meta.id && this.items.get(meta.id)) || this.byName(draft.name);
+    const existing = this.byName(draft.name);
 
     if (existing && existing.kind === draft.kind) {
       if (sameBody(draft, existing)) {
@@ -616,10 +660,12 @@ export class ShortcutLibrary implements ShortcutService {
         await this.persist(merged.next);
         return 'updated';
       }
-      if (incomingTime <= existing.updatedAt) return 'skipped';
-      const next = newVersionOf(existing, { ...draft, name: existing.name }, now, { keepTitle: false, note: 'Imported' });
-      await this.persist(next);
-      return 'updated';
+      // One of this shortcut's own earlier versions (an older export), or already waiting for review.
+      const older = draft.kind !== 'template' && (existing.history ?? []).some((h) => bodyKey(h.content) === bodyKey(draft.content));
+      if (older || this.hasProposal(existing.id, draft)) return 'skipped';
+      const createdBy = meta.createdBy === 'ai' ? 'ai' : 'user';
+      await this.propose(existing, { ...draft, name: existing.name }, { createdBy, origin: { createdBy }, now, note: IMPORT_NOTE });
+      return 'proposed';
     }
 
     const name = existing ? suggestFreeName(draft.name, (n) => this.isTaken(n), draft.title) : draft.name;

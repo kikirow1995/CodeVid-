@@ -149,6 +149,8 @@ async function mediaOp(env: ToolEnv, op: Extract<InlineOp, { type: 'media' }>): 
 }
 
 async function shortcutOp(env: ToolEnv, op: Extract<InlineOp, { type: 'shortcut' }>): Promise<OpOutcome> {
+  // The user turned off learning from builds: skip the block (nothing for the agent to fix).
+  if (!env.learning()) return { ok: true, summary: 'Not saved: learning from builds is off in Settings' };
   if (op.error || !op.draft) return { ok: false, error: `SHORTCUT: ${op.error ?? 'missing JSON'}` };
   const checked = sanitizeDraft(op.draft, env.secrets());
   if (!checked.ok) return { ok: false, error: `SHORTCUT: ${checked.error}` };

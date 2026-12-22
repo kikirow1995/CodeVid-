@@ -92,6 +92,37 @@ describe('MediaManager', () => {
     expect(await s.media.start('image', { name: 'e.png', prompt: 'p' })).toMatchObject({ ok: false, error: expect.stringContaining('maximum') });
   });
 
+  it('enforces the limits for generations started at the same time (parallel tool calls)', async () => {
+    const s = setup({ limits: { total: 5, video: 2 } });
+    // Asset creation takes a while (storage write): every start passes the checks before any job exists.
+    const create = s.projects.createAsset.bind(s.projects);
+    s.projects.createAsset = async (...args) => {
+      await new Promise((r) => setTimeout(r, 5));
+      return create(...args);
+    };
+    const videos = await Promise.all(Array.from({ length: 6 }, (_, i) => s.media.start('video', { name: `clip${i}.mp4`, prompt: 'a cat walking' })));
+    expect(videos.filter((r) => r.ok)).toHaveLength(2);
+    const images = await Promise.all(Array.from({ length: 8 }, (_, i) => s.media.start('image', { name: `img${i}.png`, prompt: 'a cat' })));
+    expect(images.filter((r) => r.ok)).toHaveLength(3);
+    expect(s.media.jobs()).toHaveLength(5);
+    expect(s.project && s.projects.get(s.project.id)!.assets).toHaveLength(5);
+  });
+
+  it('frees a held slot when the asset cannot be created', async () => {
+    const s = setup({ limits: { total: 1, video: 1 } });
+    const create = s.projects.createAsset.bind(s.projects);
+    let fail = true;
+    s.projects.createAsset = async (...args) => {
+      if (fail) {
+        fail = false;
+        throw new Error('storage is full');
+      }
+      return create(...args);
+    };
+    expect(await s.media.start('video', { name: 'a.mp4', prompt: 'p' })).toMatchObject({ ok: false, error: expect.stringContaining('storage is full') });
+    expect((await s.media.start('video', { name: 'b.mp4', prompt: 'p' })).ok).toBe(true);
+  });
+
   it('marks failures on the asset without leaking keys', async () => {
     const s = setup();
     await s.media.start('music', { name: 'bed.mp3', prompt: 'lofi' });

@@ -91,7 +91,9 @@ export async function decideRun(input: RouterInput): Promise<RouterOutput> {
           system: ROUTER_SYSTEM,
           prompt: routerUserTurn(request, input.project, input.mediaAvailable, auto),
           jsonSchema: ROUTER_SCHEMA,
-          maxTokens: 800,
+          // A short JSON answer, plus room for the thinking current models may do anyway (it
+          // counts toward the cap; `thinking: false` only stops asking for it).
+          maxTokens: 2_000,
           thinking: false,
           signal,
         });

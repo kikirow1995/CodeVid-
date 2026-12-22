@@ -820,6 +820,17 @@ describe('ApiConnection.complete', () => {
     expect(isClaudeError(err) && err.retryAfterMs).toBe(7000);
   });
 
+  it('leaves room for thinking under a small cap (models think by default; thinking: false only omits it)', async () => {
+    const client = new FakeClient([turn({ text: 'Neon Drive', model: 'claude-haiku-5-5' }), turn({ text: 'Neon Drive', model: 'claude-haiku-4-5' })]);
+    const conn = connection(client);
+    await conn.complete({ model: 'claude-haiku-5-5', effort: 'low', prompt: 'Title?', maxTokens: 40, thinking: false });
+    expect(client.requests[0].body.max_tokens).toBe(1024);
+    expect(client.requests[0].body).not.toHaveProperty('thinking');
+    // A model without adaptive thinking keeps the cap it was given.
+    await conn.complete({ model: 'claude-haiku-4-5', prompt: 'Title?', maxTokens: 40, thinking: false });
+    expect(client.requests[1].body.max_tokens).toBe(40);
+  });
+
   it('throws cancelled when aborted', async () => {
     const controller = new AbortController();
     const client = new FakeClient([{ hang: true }]);

@@ -64,12 +64,11 @@ export function currentRuntime(): ClaudeRuntime | undefined {
 export const DEFAULT_MAX_PROMPT_BYTES = 262_144;
 export const USE_TIMEOUT_MS = 20_000;
 
-function unavailable(message = "Claude isn't available here."): ClaudeError {
-  return new ClaudeError(
-    'unavailable',
-    message,
-    'Open CodeVid inside the Claude app to use your Claude account, or switch to API key mode in Settings.',
-  );
+function unavailable(
+  message = "Claude isn't available here.",
+  hint = 'Open CodeVid inside the Claude app to use your Claude account, or switch to API key mode in Settings.',
+): ClaudeError {
+  return new ClaudeError('unavailable', message, hint);
 }
 
 class Timeout extends Error {}
@@ -158,15 +157,16 @@ export function sampleError(err: unknown): ClaudeError {
       return cancelledError();
     case 'not_granted':
       return new ClaudeError('not_granted', "CodeVid isn't allowed to use Claude.", 'Allow access when Claude asks, then try again.');
+    // CodeVid is running inside Claude here: these say what Claude allows, not where to open it.
     case 'sampling_disabled':
     case 'not_declared':
     case 'capability_disabled':
     case 'capability_removed':
-      return unavailable("Claude can't be used from this app right now.");
+      return unavailable("Claude can't be used from this app right now.", 'Using Claude from apps may be turned off for your account or organization; you can switch to API key mode in Settings.');
     case 'tools_unavailable':
-      return unavailable("Claude's tool use isn't available here.");
+      return unavailable("Claude's tool use isn't available here.", 'CodeVid continues without it.');
     case 'images_unavailable':
-      return unavailable("Sending images to Claude isn't available here.");
+      return unavailable("Sending images to Claude isn't available here.", 'CodeVid continues without images.');
     case 'rate_limited':
       return reason === 'usage_limit'
         ? new ClaudeError('rate_limited', "You've reached your Claude usage limit.", 'Wait until it resets, then try again.')

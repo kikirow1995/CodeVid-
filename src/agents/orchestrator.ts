@@ -209,7 +209,7 @@ class Run {
     // The reference must leave room for the largest role instructions (Claude-account mode).
     const instructionBytes = Math.max(
       ...(['builder', 'integrator', 'visual'] as const).map((role) => {
-        const s = systemInstructions({ role, kind: decision.kind, protocol, readTools: caps.toolRounds > 0 });
+        const s = systemInstructions({ role, kind: decision.kind, protocol, readTools: caps.toolRounds > 0, learning: settings.learning.autoLearn });
         return utf8Bytes(s.head) + utf8Bytes(s.tail);
       }),
     );
@@ -344,7 +344,9 @@ class Run {
     this.store.patch({
       status,
       endedAt: Date.now(),
-      pendingMedia: this.media?.pending() ?? 0,
+      // A finished run is never updated again, so it can't count generations that are still
+      // running (they finish on their own: the reply says so and the asset shows as pending).
+      pendingMedia: 0,
       ...(o.summary !== undefined ? { summary: o.summary } : {}),
       ...(o.error !== undefined ? { error: o.error } : {}),
       ...(costUsd !== undefined ? { costUsd } : {}),

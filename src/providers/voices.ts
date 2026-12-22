@@ -68,9 +68,9 @@ export const GEMINI_VOICES: VoiceProfile[] = [
   g('Sadachbia', 'male', 'Lively', ['energetic']),
 ];
 
-// ElevenLabs premade voices, used only when the account's own list (GET /v2/voices) is unavailable.
-// IDs for Rachel, George and Alice appear in @elevenlabs/elevenlabs-js 2.85.0; the rest are the long-standing
-// premade IDs. ElevenLabs is retiring its default voices on 2026-12-31, so the live list wins whenever it loads.
+// ElevenLabs premade ("Default") voices. IDs for Rachel, George and Alice appear in @elevenlabs/elevenlabs-js
+// 2.85.0; the rest are the long-standing premade IDs. fal's ElevenLabs endpoint takes these names. Direct calls
+// use the account's own list (GET /v2/voices); this list is only a stand-in while ElevenLabs still serves it.
 export const ELEVENLABS_VOICES: VoiceProfile[] = [
   v('JBFqnCBsd6RMkjVDRZzb', 'George', 'male', 'Warm, captivating British storyteller', { accent: 'british', age: 'middle-aged', traits: ['narration', 'warm'] }),
   v('21m00Tcm4TlvDq8ikWAM', 'Rachel', 'female', 'Calm, clear American narrator', { accent: 'american', age: 'young', traits: ['narration', 'calm'] }),
@@ -95,6 +95,22 @@ export const ELEVENLABS_VOICES: VoiceProfile[] = [
   v('XB0fDUnXU5powFXDhCwa', 'Charlotte', 'female', 'Seductive, Swedish-accented, for characters', { accent: 'swedish', age: 'young', traits: ['character'] }),
   v('pNInz6obpgDQGcFmaJgB', 'Adam', 'male', 'Deep, dominant and firm', { accent: 'american', age: 'middle-aged', traits: ['deep', 'authoritative'] }),
 ];
+
+/**
+ * ElevenLabs' help center: Default voices "will expire on December 31, 2026, and they will no longer be
+ * accessible after this date", and accounts created since March 2026 never had them.
+ */
+export const ELEVENLABS_DEFAULT_VOICES_END = Date.UTC(2027, 0, 1);
+
+/** Built-in stand-ins for the account's ElevenLabs voices: the Default voices until they end, then none. */
+export function elevenLabsFallbackVoices(now: number = Date.now()): VoiceProfile[] {
+  return now < ELEVENLABS_DEFAULT_VOICES_END ? ELEVENLABS_VOICES : [];
+}
+
+/** True for the ids of ElevenLabs' Default voices (the built-in list above). */
+export function isElevenLabsDefaultVoice(id: string): boolean {
+  return ELEVENLABS_VOICES.some((voice) => voice.id === id);
+}
 
 // fal-ai/kokoro/american-english voice enum (@fal-ai/client 1.11.0 endpoint types).
 export const KOKORO_VOICES: VoiceProfile[] = [

@@ -456,12 +456,21 @@ export interface ShortcutService {
   /** Code to inline into previews for those names (code shortcuts only; unknown names skipped). */
   codeFor(names: string[]): Promise<{ name: string; code: string }[]>;
   exportJson(): Promise<string>;
-  importJson(json: string): Promise<{ added: number; updated: number; skipped: number }>;
+  /**
+   * `proposed` (part of `added`): items whose name was taken by a shortcut with a different body;
+   * they wait in the approval inbox instead of replacing it. Optional for older implementations.
+   */
+  importJson(json: string): Promise<{ added: number; updated: number; skipped: number; proposed?: number }>;
   /** Subscribe to library changes (UI refresh). Returns unsubscribe. */
   subscribe(fn: () => void): () => void;
+  /** Optional: re-read the library from storage (another window changed it), then notify subscribers. */
+  refresh?(): Promise<void>;
 }
 
 // ═══════════════════════════════ Storage (src/storage) ═══════════════════════════════
+
+/** A project as stored: `rev` counts its saves (absent in records from older builds). */
+export type StoredProject = Project & { rev?: number };
 
 export interface AssetStore {
   getBlob(projectId: ID, assetId: ID): Promise<Blob | undefined>;
@@ -474,9 +483,24 @@ export interface Storage extends AssetStore {
   readonly persistent: boolean;
   loadSettings(): Promise<Settings | undefined>;
   saveSettings(settings: Settings): Promise<void>;
+  /**
+   * Optional atomic read-modify-write of the settings record (one transaction): `change` gets
+   * the stored settings (undefined when none were saved) and returns the settings to store.
+   * Resolves what was stored. Lets a window change one preference without writing back another
+   * window's older copy of everything else (e.g. an API key removed there).
+   */
+  updateSettings?(change: (stored: Settings | undefined) => Settings): Promise<Settings>;
   listProjects(): Promise<ProjectSummary[]>;
-  getProject(id: ID): Promise<Project | undefined>;
-  putProject(project: Project): Promise<void>;
+  /** The stored project, with its revision (`rev`) when the backend tracks revisions. */
+  getProject(id: ID): Promise<StoredProject | undefined>;
+  /**
+   * Save the whole project; resolves its new revision (backends without revisions resolve
+   * nothing). With `expectRev` the save is a compare-and-set between windows that share the
+   * database: when the stored revision differs (another window saved since this one read it) or
+   * the project is gone (deleted there), nothing is written and it rejects with an error named
+   * 'ProjectConflictError' (`reason`: 'changed' | 'deleted').
+   */
+  putProject(project: Project, opts?: { expectRev?: number }): Promise<number | void>;
   /** Deletes the project and all its asset blobs. */
   deleteProject(id: ID): Promise<void>;
   getAllShortcuts(): Promise<Shortcut[]>;

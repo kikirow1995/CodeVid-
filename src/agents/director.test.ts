@@ -1,10 +1,33 @@
 import { describe, expect, it } from 'vitest';
+import type { CompleteResult } from '../services';
 import type { PlanTask } from '../types';
-import { normalizePlan } from './director';
+import { PLAN_MAX_TOKENS, normalizePlan, planRun } from './director';
 import { runTasks } from './scheduler';
+import { API_CAPS, FakeConnection, agentResult, completeResult } from './testing/fakes';
 import { CancelledError } from './util';
 
 const task = (id: string, patch: Partial<Record<string, unknown>> = {}) => ({ id, role: 'visual', title: `Task ${id}`, instructions: `Do ${id}.`, files: [`${id}.js`], dependsOn: [], ...patch });
+
+describe('planRun', () => {
+  const plan = (onComplete: () => CompleteResult) => {
+    const connection = new FakeConnection(API_CAPS, (spec) => agentResult(spec), onComplete);
+    const run = planRun({ connection, model: 'claude-opus-5-5', effort: 'xhigh', system: 'Plan.', prompt: 'A three-part promo.', maxTasks: 4, signal: new AbortController().signal });
+    return { connection, run };
+  };
+
+  it('leaves room for thinking: the plan shares max_tokens with it', async () => {
+    const { connection, run } = plan(() => completeResult({ title: 'Neon', tasks: [task('a')] }, 'claude-opus-5-5'));
+    expect((await run)?.tasks.map((t) => t.id)).toEqual(['a']);
+    expect(connection.completeCalls[0]).toMatchObject({ maxTokens: PLAN_MAX_TOKENS, thinking: true });
+    expect(PLAN_MAX_TOKENS).toBeGreaterThanOrEqual(32_000);
+  });
+
+  it('reports a plan cut off by the output limit instead of calling it unusable', async () => {
+    const cut = '{"title": "Neon", "summary": "S", "contract": "C", "tasks": [{"id": "a", "role": "visual", "title": "A", "instructions": "Build the';
+    const { run } = plan(() => ({ text: cut, usage: { input: 900, output: 32_000, cacheRead: 0, cacheWrite: 0 }, modelUsed: 'claude-opus-5-5', stopReason: 'max_tokens' }));
+    await expect(run).rejects.toThrow(/cut off/);
+  });
+});
 
 describe('normalizePlan', () => {
   it('returns null without usable tasks', () => {
@@ -134,5 +157,31 @@ describe('runTasks', () => {
     });
     await expect(p).rejects.toBeInstanceOf(CancelledError);
     expect(started).toEqual(['a']);
+  });
+
+  it('does not report tasks stopped with the run as failed, and waits for them to wind down', async () => {
+    const ac = new AbortController();
+    const errors: string[] = [];
+    const ended: string[] = [];
+    const p = runTasks([t('a'), t('b')], {
+      maxParallel: 2,
+      signal: ac.signal,
+      run: (task) =>
+        new Promise<string>((_, reject) =>
+          ac.signal.addEventListener('abort', () => setTimeout(() => {
+            ended.push(task.id);
+            reject(new CancelledError());
+          }, task.id === 'a' ? 1 : 10)),
+        ),
+      onError: (task) => {
+        errors.push(task.id);
+        return 'failed';
+      },
+    });
+    await tick();
+    ac.abort();
+    await expect(p).rejects.toBeInstanceOf(CancelledError);
+    expect(ended.sort()).toEqual(['a', 'b']);
+    expect(errors).toEqual([]);
   });
 });

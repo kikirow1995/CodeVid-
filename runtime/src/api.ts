@@ -1566,7 +1566,7 @@ export interface CVApi {
   sprite(source: string | CanvasImageSource, opts?: SpriteOptions): SpriteNode;
   /** Generic custom node from a draw (and optional update) function. */
   node(draw: (ctx: CanvasRenderingContext2D, t: number) => void, opts?: Partial<Pick<Node2D, 'x' | 'y' | 'rotation' | 'scale' | 'alpha' | 'z'>> & { layer?: LayerName; update?: (dt: number, t: number) => void }): Node2D;
-  particles(preset: ParticlePreset | Partial<ParticleOptions>, opts?: Partial<ParticleOptions> & { x?: number; y?: number; layer?: LayerName; z?: number; autoStart?: boolean; /** Scales the whole effect (sizes, speeds, forces). */ scale?: number; rotation?: number; alpha?: number; visible?: boolean }): Emitter;
+  particles(preset: ParticlePreset | Partial<ParticleOptions>, opts?: Omit<Partial<ParticleOptions>, 'alpha'> & { x?: number; y?: number; layer?: LayerName; z?: number; autoStart?: boolean; /** Scales the whole effect (sizes, speeds, forces). */ scale?: number; rotation?: number; /** [start, end] = each particle's alpha over its life; a number = the emitter's opacity (fades the whole effect). */ alpha?: [number, number] | number; visible?: boolean }): Emitter;
   readonly camera: Camera2D;
   readonly scenes: ScenesApi;
   readonly captions: CaptionsApi;

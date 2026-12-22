@@ -32,6 +32,10 @@
  * Exit code 1 when the piece reports errors or fails to start.
  *
  * Writes DIR/report.json, DIR/frame-<t>.jpg (headless/interactive) or DIR/recording.<ext> (record).
+ *
+ * runtime/examples/<module>-*.js exercise one module each; runtime/examples/readme/*.js are the ten
+ * projects printed in runtime/docs/README.md (keep both copies identical). 3D ones need --3d and a
+ * longer --timeout; 02 needs --aspect=9:16; 04 needs its four --asset files.
  */
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

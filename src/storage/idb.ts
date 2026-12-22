@@ -22,7 +22,7 @@ import {
   type CodevidDB,
   type StoredBytes,
 } from './schema';
-import { StorageFullError, isQuotaError, type AppStorage } from './types';
+import { ProjectConflictError, STORAGE_CLOSED_MESSAGE, StorageFullError, isQuotaError, revisionOf, type AppStorage } from './types';
 
 type DB = IDBPDatabase<CodevidDB>;
 
@@ -86,6 +86,7 @@ export async function openIdbStorage(dbName: string, opts: IdbStorageOptions = {
   let db: DB | null = null;
   let opening: Promise<DB> | null = null;
   let replaced = false;
+  let closed = false;
 
   const hooks = {
     blocking() {
@@ -101,12 +102,17 @@ export async function openIdbStorage(dbName: string, opts: IdbStorageOptions = {
   };
 
   const getDb = (): Promise<DB> => {
+    if (closed) return Promise.reject(new Error(STORAGE_CLOSED_MESSAGE));
     if (replaced) return Promise.reject(new Error('CodeVid was updated in another tab. Reload this tab to keep working.'));
     if (db) return Promise.resolve(db);
     opening ??= openWithTimeout(dbName, timeoutMs, hooks).then(
       (opened) => {
-        db = opened;
         opening = null;
+        if (closed) {
+          opened.close();
+          throw new Error(STORAGE_CLOSED_MESSAGE);
+        }
+        db = opened;
         return opened;
       },
       (err: unknown) => {
@@ -161,14 +167,44 @@ export async function openIdbStorage(dbName: string, opts: IdbStorageOptions = {
     saveSettings: async (settings) => {
       await withDb((d) => d.put('settings', settings, SETTINGS_KEY));
     },
+    // Read and write in one transaction: a save from another window cannot land in between.
+    updateSettings: (change) =>
+      withDb(async (d) => {
+        const tx = d.transaction('settings', 'readwrite');
+        const done = tx.done;
+        try {
+          const next = change(await tx.store.get(SETTINGS_KEY));
+          await Promise.all([tx.store.put(next, SETTINGS_KEY), done]);
+          return next;
+        } catch (e) {
+          done.catch(() => undefined);
+          throw e;
+        }
+      }),
 
-    listProjects: async () => (await withDb((d) => d.getAll('summaries'))).sort(byUpdatedDesc),
+    listProjects: async () => (await withDb((d) => d.getAll('summaries'))).map(({ rev: _rev, ...summary }) => summary).sort(byUpdatedDesc),
     getProject: (id) => withDb((d) => d.get('projects', id)),
-    putProject: (project) =>
+    // Every save bumps the revision; with expectRev it is a compare-and-set (see Storage.putProject).
+    putProject: (project, putOpts) =>
       withDb(async (d) => {
         const stored = capProjectVersions(project);
         const tx = d.transaction(['projects', 'summaries'], 'readwrite');
-        await Promise.all([tx.objectStore('projects').put(stored), tx.objectStore('summaries').put(toSummary(stored)), tx.done]);
+        const done = tx.done;
+        try {
+          const projects = tx.objectStore('projects');
+          const summaries = tx.objectStore('summaries');
+          // The small summary row carries the revision; older data without one reads the project.
+          const row = (await summaries.get(stored.id)) ?? (await projects.get(stored.id));
+          const current = row ? revisionOf(row) : 0;
+          const expected = putOpts?.expectRev;
+          if (expected !== undefined && (!row || current !== expected)) throw new ProjectConflictError(row ? 'changed' : 'deleted');
+          const rev = current + 1;
+          await Promise.all([projects.put({ ...stored, rev }), summaries.put({ ...toSummary(stored), rev }), done]);
+          return rev;
+        } catch (e) {
+          done.catch(() => undefined);
+          throw e;
+        }
       }),
     deleteProject: (id) =>
       withDb(async (d) => {
@@ -241,6 +277,7 @@ export async function openIdbStorage(dbName: string, opts: IdbStorageOptions = {
         await Promise.all([...names.map((n) => tx.objectStore(n).clear()), tx.done]);
       }),
     close() {
+      closed = true;
       db?.close();
       db = null;
     },

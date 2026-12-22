@@ -248,6 +248,19 @@ describe('particles', () => {
     expect(warns(logs).some((l) => l.includes('lava'))).toBe(true);
   });
 
+  it('alpha: an array is the particle ramp, a number fades the emitter', () => {
+    const { cv } = mockKernel();
+    const ramp = cv.particles('sparks', { x: 0, y: 0, alpha: [0.6, 0.1] });
+    expect(ramp.options.alpha).toEqual([0.6, 0.1]);
+    expect(ramp.alpha).toBe(1);
+    const faded = cv.particles('sparks', { x: 0, y: 0, alpha: 0.4 });
+    expect(faded.alpha).toBe(0.4);
+    expect(faded.options.alpha).toEqual(PRESETS.sparks.systems[PRESETS.sparks.primary ?? 0].alpha);
+    const viaSpec = cv.particles({ preset: 'sparks', alpha: [0.5, 0] } as never);
+    expect(viaSpec.options.alpha).toEqual([0.5, 0]);
+    expect(cv.particles('sparks', { visible: false }).visible).toBe(false);
+  });
+
   it('stop() ends emission and follow() tracks a target', () => {
     const { cv, run } = mockKernel();
     const target = { x: 100, y: 100 };

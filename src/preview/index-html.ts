@@ -18,6 +18,8 @@ export interface ScriptSegment {
   code: string;
   /** Original markup of the whole element. */
   text: string;
+  /** Where `code` starts within `text` (just after the start tag). */
+  codeOffset: number;
   /** Written as <script … /> (no content, no end tag). */
   selfClosed: boolean;
   /** 1-based line and 0-based column of the first code character within index.html. */
@@ -107,6 +109,7 @@ export function parseIndexHtml(src: string): ParsedIndexHtml {
         src: s ? s : null,
         code,
         text: src.slice(tag.start, end),
+        codeOffset: codeStart - tag.start,
         selfClosed: tag.selfClosing,
         line: lineOf(codeStart),
         column: columnOf(src, codeStart),

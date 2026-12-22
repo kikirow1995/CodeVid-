@@ -8,6 +8,7 @@ import { newProject, INTERRUPTED_ASSET_ERROR } from './project-model';
 import { DEFAULT_SETTINGS } from './defaults';
 import { currentProject, projectList } from './state';
 import { PathError } from './paths';
+import type { SyncChannel, SyncMessage } from './sync';
 
 /** Memory storage whose project puts are slow and must never overlap for the same project. */
 function slowStorage(delay: () => number) {
@@ -228,3 +229,160 @@ describe('project gateway', () => {
     await expect(gw.setThumbnail('p1', 'javascript:alert(1)')).rejects.toThrow();
   });
 });
+
+/** In-process stand-in for BroadcastChannel: what one window posts reaches the others, async. */
+function syncBus() {
+  const windows = new Set<Set<(m: SyncMessage) => void>>();
+  return (): SyncChannel => {
+    const mine = new Set<(m: SyncMessage) => void>();
+    windows.add(mine);
+    return {
+      post(message) {
+        for (const other of windows) {
+          if (other === mine) continue;
+          setTimeout(() => other.forEach((fn) => fn(structuredClone(message))), 0);
+        }
+      },
+      subscribe(fn) {
+        mine.add(fn);
+        return () => mine.delete(fn);
+      },
+      close() {
+        windows.delete(mine);
+      },
+    };
+  };
+}
+
+const until = async (check: () => boolean, ms = 2000) => {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+};
+
+describe('several windows on one database', () => {
+  beforeEach(() => {
+    currentProject.value = null;
+    projectList.value = [];
+  });
+
+  it("a window with an older copy merges its change instead of overwriting the other window's work", async () => {
+    const storage = createMemoryStorage();
+    const a = createProjectGateway({ storage, debounceMs: 1 });
+    const b = createProjectGateway({ storage, debounceMs: 1 });
+    await a.add(blank());
+    await b.load('p1'); // B opened the project while it was still empty.
+    await a.writeFile('p1', 'index.html', '<canvas></canvas>');
+    await a.writeFile('p1', 'main.js', 'CV.start()');
+    await a.snapshot('p1', 'Build 1');
+    await a.addMessage('p1', { role: 'assistant', text: 'Done' });
+    await a.flush();
+
+    await b.setRating('p1', 1);
+    await b.addMessage('p1', { role: 'user', text: 'Make it blue' });
+    await b.flush();
+
+    const stored = (await storage.getProject('p1'))!;
+    expect(Object.keys(stored.files).sort()).toEqual(['index.html', 'main.js']);
+    expect(stored.versions.map((v) => v.label)).toEqual(['Build 1']);
+    expect(stored.messages.map((m) => m.text)).toEqual(['Done', 'Make it blue']);
+    expect(stored.rating).toBe(1);
+    // B now holds A's work too, and A's next save keeps B's changes.
+    expect(Object.keys(b.get('p1')!.files).sort()).toEqual(['index.html', 'main.js']);
+    await a.writeFile('p1', 'main.js', 'CV.start(2)');
+    await a.flush();
+    const after = (await storage.getProject('p1'))!;
+    expect(after.rating).toBe(1);
+    expect(after.files['main.js'].content).toBe('CV.start(2)');
+    expect(after.messages.map((m) => m.text)).toEqual(['Done', 'Make it blue']);
+  });
+
+  it('keeps edits of different files from both windows; the same file keeps the later save', async () => {
+    const storage = createMemoryStorage();
+    const a = createProjectGateway({ storage, debounceMs: 1 });
+    const b = createProjectGateway({ storage, debounceMs: 1 });
+    await a.add(blank());
+    await a.writeFile('p1', 'shared.js', 'v0');
+    await a.writeFile('p1', 'old.js', 'old');
+    await b.load('p1');
+    await Promise.all([a.writeFile('p1', 'a.js', 'from A'), b.writeFile('p1', 'b.js', 'from B')]);
+    await a.writeFile('p1', 'shared.js', 'A saved first');
+    await b.writeFile('p1', 'shared.js', 'B saved last');
+    await b.deleteFile('p1', 'old.js');
+    await Promise.all([a.flush(), b.flush()]);
+    const contents = (p: Project) => Object.fromEntries(Object.entries(p.files).map(([k, f]) => [k, f.content]));
+    const expected = { 'a.js': 'from A', 'b.js': 'from B', 'shared.js': 'B saved last' };
+    expect(contents((await storage.getProject('p1'))!)).toEqual(expected);
+    expect(contents(b.get('p1')!)).toEqual(expected);
+  });
+
+  it('a stale window does not re-create a project deleted in another window', async () => {
+    const storage = createMemoryStorage();
+    const a = createProjectGateway({ storage, debounceMs: 1 });
+    const removed: string[] = [];
+    const b = createProjectGateway({ storage, debounceMs: 1, onRemoteDelete: (id) => removed.push(id) });
+    await a.add(blank());
+    const p = (await b.load('p1'))!;
+    await a.remove('p1');
+    currentProject.value = p; // open in B
+    await b.setMeta('p1', { title: 'Renamed in B' });
+    await b.flush();
+    expect(await storage.getProject('p1')).toBeUndefined();
+    expect(await storage.listProjects()).toEqual([]);
+    expect(b.get('p1')).toBeUndefined();
+    expect(currentProject.value).toBeNull();
+    expect(removed).toEqual(['p1']);
+    await expect(b.writeFile('p1', 'x.js', 'x')).rejects.toBeInstanceOf(ProjectNotFoundError);
+  });
+
+  it('assets deleted in another window stay deleted; assets added in both are kept', async () => {
+    const storage = createMemoryStorage();
+    const a = createProjectGateway({ storage, debounceMs: 1 });
+    const b = createProjectGateway({ storage, debounceMs: 1 });
+    await a.add(blank());
+    const meta = { kind: 'image' as const, mime: 'image/png', size: 0, source: 'upload' as const, status: 'ready' as const };
+    const doomed = await a.createAsset('p1', { ...meta, name: 'old.png' }, new Blob(['o']));
+    await b.load('p1');
+    await a.removeAsset('p1', doomed.id);
+    await a.createAsset('p1', { ...meta, name: 'a.png' }, new Blob(['a']));
+    await b.renameAsset('p1', doomed.id, 'renamed'); // a change to an asset A deleted
+    await b.createAsset('p1', { ...meta, name: 'b.png' }, new Blob(['b']));
+    await Promise.all([a.flush(), b.flush()]);
+    const stored = (await storage.getProject('p1'))!;
+    expect(stored.assets.map((x) => x.name).sort()).toEqual(['a.png', 'b.png']);
+  });
+
+  it('with a sync channel, other windows see saves and deletions without saving anything', async () => {
+    const storage = createMemoryStorage();
+    const bus = syncBus();
+    const a = createProjectGateway({ storage, debounceMs: 1, sync: bus() });
+    const removed: string[] = [];
+    const b = createProjectGateway({ storage, debounceMs: 1, sync: bus(), onRemoteDelete: (id) => removed.push(id) });
+    await a.add(blank());
+    await b.load('p1');
+    const puts = vi.spyOn(storage, 'putProject');
+    await a.writeFile('p1', 'main.js', 'CV.start()');
+    await until(() => b.get('p1')?.files['main.js']?.content === 'CV.start()');
+    expect(puts).toHaveBeenCalledTimes(1); // only A wrote
+    // B's own change is saved on top of A's at once (no conflict round).
+    await b.writeFile('p1', 'scene.js', 'B');
+    expect(puts).toHaveBeenCalledTimes(2);
+    expect(Object.keys((await storage.getProject('p1'))!.files).sort()).toEqual(['main.js', 'scene.js']);
+    await until(() => a.get('p1')?.files['scene.js']?.content === 'B');
+
+    // B refreshes its project list when A creates a project, and drops one A deletes.
+    const listRefresh = vi.spyOn(b, 'loadList');
+    await a.add(blank('p2'));
+    await until(() => listRefresh.mock.calls.length > 0);
+    await a.remove('p1');
+    await until(() => removed.length > 0);
+    expect(removed).toEqual(['p1']);
+    expect(b.get('p1')).toBeUndefined();
+    await expect(b.writeFile('p1', 'late.js', 'x')).rejects.toBeInstanceOf(ProjectNotFoundError);
+    a.dispose();
+    b.dispose();
+  });
+});
+

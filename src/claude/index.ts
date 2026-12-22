@@ -12,8 +12,8 @@ import { ApiConnection } from './api-connection';
 import { ClaudeAppConnection } from './app-connection';
 import { currentRuntime } from './app-runtime';
 
-export { DEFAULT_MODEL_ID, KNOWN_MODELS, modelInfoFor, pricingFor, supportsServerFallback } from './catalogue';
-export { clampEffort, compareNewestFirst, estimateCostUsd, latestModel, pickModelForTier, resolveModel, sortModels } from './model-select';
+export { DEFAULT_MODEL_ID, KNOWN_MODELS, longPromptPricingFor, modelInfoFor, pricingFor, supportsServerFallback } from './catalogue';
+export { clampEffort, compareNewestFirst, estimateCostUsd, isLongPrompt, latestModel, pickModelForTier, resolveModel, sortModels } from './model-select';
 export { parseModelId, tierForFamily, type ParsedModelId } from './model-id';
 export { mapApiModel, type ApiModelRecord } from './model-map';
 export { ClaudeError, describeError, isClaudeError, redactSecrets } from './errors';

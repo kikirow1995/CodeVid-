@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ProviderSettings } from '../../types';
 import type { FetchLike } from '../http';
-import { createProviderService } from '../service';
+import { createProviderService, type ProviderServiceOptions } from '../service';
 import {
   bytesResponse,
   contextWith,
@@ -46,12 +46,17 @@ function falQueue(opts: {
   };
 }
 
-function setup(handler: (req: RecordedRequest) => Response | Promise<Response>, providers: Partial<ProviderSettings> = {}) {
+function setup(
+  handler: (req: RecordedRequest) => Response | Promise<Response>,
+  providers: Partial<ProviderSettings> = {},
+  options: ProviderServiceOptions = {},
+) {
   const { fetch, calls } = mockFetch(handler);
   const service = createProviderService(() => settingsWith({ keys: { fal: KEY }, ...providers }), {
     fetch: fetch as FetchLike,
     artifactBuild: false,
     timing: { pollInitialMs: 1, pollMaxMs: 5 },
+    ...options,
   });
   return { service, calls };
 }
@@ -200,6 +205,80 @@ describe('fal.ai queue', () => {
     });
     expect(calls.at(-1)).toMatchObject({ method: 'PUT', url: `${QUEUE}/kling/v4/requests/req-9/cancel` });
     expect(calls.at(-1)?.headers.authorization).toBe(`Key ${KEY}`);
+  });
+
+  it('rides out a 504 on one status check without failing or cancelling the job', async () => {
+    let polls = 0;
+    const { service, calls } = setup((req) => {
+      const base = `${QUEUE}/kling/v4/requests/req-1`;
+      if (req.url === `${base}/status?logs=1`) {
+        polls++;
+        if (polls === 1) return jsonResponse({ status: 'IN_PROGRESS', logs: [] });
+        if (polls === 2) return new Response('<html><body>504 Gateway Time-out</body></html>', { status: 504, headers: { 'Content-Type': 'text/html' } });
+        return jsonResponse({ status: 'COMPLETED' });
+      }
+      if (req.url === base) return jsonResponse({ video: { url: dataUri(mp4Bytes(5, 640, 360), 'video/mp4') } });
+      if (req.url.endsWith('/cancel')) return jsonResponse({ status: 'CANCELLATION_REQUESTED' });
+      return jsonResponse({ request_id: 'req-1' });
+    });
+    const out = await service.generateVideo({ name: 'v', prompt: 'x' }, contextWith());
+    expect(out).toMatchObject({ provider: 'fal', mime: 'video/mp4' });
+    expect(polls).toBe(3);
+    expect(calls.some((c) => c.url.endsWith('/cancel'))).toBe(false);
+  });
+
+  it('retries a status check that stalls past its own time limit', async () => {
+    vi.useFakeTimers();
+    try {
+      let polls = 0;
+      const { service, calls } = setup((req) => {
+        const base = `${QUEUE}/kling/v4/requests/req-1`;
+        if (req.url === `${base}/status?logs=1`) return ++polls === 1 ? hang() : jsonResponse({ status: 'COMPLETED' });
+        if (req.url === base) return jsonResponse({ video: { url: dataUri(mp4Bytes(5, 640, 360), 'video/mp4') } });
+        if (req.url.endsWith('/cancel')) return jsonResponse({ status: 'CANCELLATION_REQUESTED' });
+        return jsonResponse({ request_id: 'req-1' });
+      });
+      const pending = service.generateVideo({ name: 'v', prompt: 'x' }, contextWith());
+      await vi.advanceTimersByTimeAsync(31_000);
+      const out = await pending;
+      expect(out.mime).toBe('video/mp4');
+      expect(polls).toBe(2);
+      expect(calls.some((c) => c.url.endsWith('/cancel'))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retries fetching the result of a finished job after a transient failure', async () => {
+    let results = 0;
+    const { service, calls } = setup(
+      falQueue({
+        app: 'kling/v4',
+        resultResponse: () =>
+          ++results === 1
+            ? jsonResponse({ detail: 'Bad gateway' }, 502)
+            : jsonResponse({ video: { url: dataUri(mp4Bytes(5, 640, 360), 'video/mp4') } }),
+      }),
+    );
+    const out = await service.generateVideo({ name: 'v', prompt: 'x' }, contextWith());
+    expect(out.mime).toBe('video/mp4');
+    expect(results).toBe(2);
+    expect(calls.some((c) => c.url.endsWith('/cancel'))).toBe(false);
+  });
+
+  it("reports a finished job's own failure (HTTP 500 result) without retrying it", async () => {
+    let results = 0;
+    const { service } = setup(falQueue({ app: 'kling/v4', resultResponse: () => (results++, jsonResponse({ detail: 'Model crashed' }, 500)) }));
+    const error = await service.generateVideo({ name: 'v', prompt: 'x' }, contextWith()).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'unknown', provider: 'fal', status: 500 });
+    expect(results).toBe(1);
+  });
+
+  it('cancels the queued job at the overall deadline', async () => {
+    const { service, calls } = setup(falQueue({ app: 'kling/v4', statuses: Array.from({ length: 500 }, () => ({ status: 'IN_PROGRESS' })) }), {}, { timeouts: { video: 60 } });
+    const error = await service.generateVideo({ name: 'v', prompt: 'x' }, contextWith()).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'timeout', provider: 'fal' });
+    await vi.waitFor(() => expect(calls.at(-1)).toMatchObject({ method: 'PUT', url: `${QUEUE}/kling/v4/requests/req-1/cancel` }));
   });
 
   it('rejects malformed custom model ids before calling fal', async () => {

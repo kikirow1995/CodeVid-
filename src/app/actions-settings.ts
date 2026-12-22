@@ -156,24 +156,90 @@ let refreshing: Promise<void> | null = null;
 let queuedForce: Promise<void> | null = null;
 const notifiedPins = new Set<string>();
 
-export function settingsActions(self: AppActions): SettingsActions {
-  async function persist(next: Settings): Promise<void> {
-    try {
-      await getCoreServices().storage.saveSettings(next);
-    } catch (e) {
-      self.toast(`Couldn't save your settings: ${errorText(e)}`, 'error');
+/** Settings saves of this window: started (sequence) and still running. */
+let saveSeq = 0;
+let savesInFlight = 0;
+/** Another window saved settings while one of ours was running: re-read once ours are done. */
+let adoptAfterSaves = false;
+
+const sameSettings = (a: Settings, b: Settings) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/** The connection changed: rebuild it, update the status, re-test and reload models. */
+function onConnectionChanged(self: AppActions): void {
+  resetConnection();
+  syncConnectionState();
+  if (!getCoreServices().connection()) return;
+  void self.testConnection().then((r) => {
+    if (r.ok) void self.refreshModels(true);
+  });
+}
+
+/**
+ * Apply a settings change here at once, then save it as a read-modify-write of the STORED
+ * settings: this window never writes back its older copy of fields that another window changed
+ * meanwhile (e.g. an API key removed there). Afterwards this window shows what was stored.
+ * Never rejects (a failed save is reported with a toast).
+ */
+async function saveChange(self: AppActions, change: (base: Settings) => Settings): Promise<void> {
+  const before = settings.peek();
+  settings.value = change(before);
+  const seq = ++saveSeq;
+  savesInFlight++;
+  try {
+    const { storage, sync } = getCoreServices();
+    const inClaude = inClaudeApp.peek();
+    const onStored = (stored: Settings | undefined) => change(stored ? withEnvironmentDefaults(normalizeSettings(stored), inClaude) : before);
+    let saved: Settings;
+    if (storage.updateSettings) {
+      saved = await storage.updateSettings(onStored);
+    } else {
+      saved = onStored(await storage.loadSettings());
+      await storage.saveSettings(saved);
+    }
+    // A newer change of this window is still saving: its result includes this one.
+    if (seq === saveSeq && !sameSettings(saved, settings.peek())) settings.value = saved;
+    sync?.post({ type: 'settings' });
+  } catch (e) {
+    self.toast(`Couldn't save your settings: ${errorText(e)}`, 'error');
+  } finally {
+    savesInFlight--;
+    if (savesInFlight === 0 && adoptAfterSaves) {
+      adoptAfterSaves = false;
+      void adoptStoredSettings(self);
     }
   }
+}
 
-  /** The connection changed: rebuild it, update the status, re-test and reload models. */
-  function onConnectionChanged(): void {
-    resetConnection();
-    syncConnectionState();
-    if (!getCoreServices().connection()) return;
-    void self.testConnection().then((r) => {
-      if (r.ok) void self.refreshModels(true);
-    });
+/**
+ * Another window saved settings: show them here too, and rebuild the connection when its fields
+ * changed. While this window is saving, waits for that save (whose result may predate theirs).
+ */
+export async function adoptStoredSettings(self: AppActions): Promise<void> {
+  if (savesInFlight > 0) {
+    adoptAfterSaves = true;
+    return;
   }
+  const seq = saveSeq;
+  let stored: Settings | undefined;
+  try {
+    stored = await getCoreServices().storage.loadSettings();
+  } catch {
+    return;
+  }
+  if (!stored) return;
+  if (seq !== saveSeq || savesInFlight > 0) {
+    adoptAfterSaves = true;
+    if (savesInFlight === 0) void adoptStoredSettings(self);
+    return;
+  }
+  const prev = settings.peek();
+  const next = withEnvironmentDefaults(normalizeSettings(stored), inClaudeApp.peek());
+  if (sameSettings(prev, next)) return;
+  settings.value = next;
+  if (connectionFieldsChanged(prev, next)) onConnectionChanged(self);
+}
+
+export function settingsActions(self: AppActions): SettingsActions {
 
   /** Never rejects: callers chain on it (queued forced refreshes) and fire it in the background. */
   async function refresh(force: boolean): Promise<void> {
@@ -227,30 +293,27 @@ export function settingsActions(self: AppActions): SettingsActions {
   return {
     async updateSettings(patch) {
       const prev = settings.peek();
-      const next = cleanSettings(mergeDeep(prev, patch));
-      settings.value = next;
-      await persist(next);
-      if (connectionFieldsChanged(prev, next)) onConnectionChanged();
+      await saveChange(self, (base) => cleanSettings(mergeDeep(base, patch)));
+      if (connectionFieldsChanged(prev, settings.peek())) onConnectionChanged(self);
     },
 
     async setApiKey(key) {
       const trimmed = (key ?? '').trim();
       const prev = settings.peek();
       if (!trimmed) {
-        const connection: Settings['connection'] = { mode: inClaudeApp.peek() ? 'claude-app' : 'api' };
-        if (prev.connection.baseUrl) connection.baseUrl = prev.connection.baseUrl;
-        const next = { ...prev, connection };
-        settings.value = next;
-        await persist(next);
+        const mode = inClaudeApp.peek() ? 'claude-app' : 'api';
+        await saveChange(self, (base) => {
+          const connection: Settings['connection'] = { mode };
+          if (base.connection.baseUrl) connection.baseUrl = base.connection.baseUrl;
+          return { ...base, connection };
+        });
         resetConnection();
         syncConnectionState();
         return { ok: true, message: 'API key removed.' };
       }
       const problem = checkApiKeyFormat(trimmed, !!prev.connection.baseUrl);
       if (problem) return { ok: false, message: problem };
-      const next: Settings = { ...prev, connection: { ...prev.connection, apiKey: trimmed, mode: 'api' } };
-      settings.value = next;
-      await persist(next);
+      await saveChange(self, (base) => ({ ...base, connection: { ...base.connection, apiKey: trimmed, mode: 'api' } }));
       resetConnection();
       syncConnectionState();
       const result = await self.testConnection();
@@ -309,13 +372,12 @@ export function settingsActions(self: AppActions): SettingsActions {
 
     async setProviderKey(provider, key) {
       const trimmed = (key ?? '').trim();
-      const prev = settings.peek();
-      const keys = { ...prev.providers.keys };
-      if (trimmed) keys[provider] = trimmed;
-      else delete keys[provider];
-      const next: Settings = { ...prev, providers: { ...prev.providers, keys } };
-      settings.value = next;
-      await persist(next);
+      await saveChange(self, (base) => {
+        const keys = { ...base.providers.keys };
+        if (trimmed) keys[provider] = trimmed;
+        else delete keys[provider];
+        return { ...base, providers: { ...base.providers, keys } };
+      });
       const { providers } = getCoreServices();
       const name = providers.providers.find((p) => p.id === provider)?.name ?? provider;
       if (!trimmed) return { ok: true, message: `${name} key removed.` };

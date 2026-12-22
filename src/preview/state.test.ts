@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FrameMessage } from '../../runtime/src/bridge-protocol';
-import { MAX_ERRORS, MAX_LOGS, addError, appendLog, initialPreviewState, reduceFrameMessage, sanitizeError } from './state';
+import { MAX_ERRORS, MAX_INFO_DURATION, MAX_LOGS, addError, appendLog, initialPreviewState, reduceFrameMessage, sanitizeError, sanitizeInfo } from './state';
 import { info } from './testing';
 
 const ch = 'c1';
@@ -75,5 +75,59 @@ describe('caps', () => {
     expect(logs).toHaveLength(MAX_LOGS);
     expect(logs.at(-1)!.text).toBe(`l${MAX_LOGS + 4}`);
     expect(logs.some((l) => l.text === 'old')).toBe(false);
+  });
+});
+
+describe('sanitizeInfo (frame data is untrusted)', () => {
+  it('turns a forged empty info into a complete, empty report instead of passing it through', () => {
+    // The piece can read its boot channel and post cv:* messages itself.
+    const s = reduce([{ type: 'cv:started', channel: ch, info: {} as never }]);
+    expect(s.status).toBe('running');
+    expect(s.info).toEqual({
+      version: 'unknown',
+      mode: 'interactive',
+      stage: null,
+      duration: undefined,
+      uses: { three: false, audio: false, game: false, movie: false, fx: [], stage: false, extraCanvases: 0 },
+      assetsMissing: [],
+      fontsFailed: [],
+    });
+    // What Player.tsx and ExportSheet.tsx read no longer throws.
+    expect(s.info!.uses.audio).toBe(false);
+  });
+
+  it('type-checks and bounds every field', () => {
+    const forged = {
+      version: { toString: () => 'x' },
+      mode: 'evil',
+      stage: { width: 'wide', height: 1080 },
+      duration: 1e300,
+      uses: { three: 'yes', audio: 1, game: true, movie: null, fx: ['bloom', 7, '', 'x'.repeat(5000)], style: 42, stage: true, extraCanvases: -3 },
+      assetsMissing: 'hero.png',
+      fontsFailed: Array.from({ length: 500 }, (_, i) => `f${i}`),
+    };
+    const info = sanitizeInfo(forged)!;
+    expect(info.mode).toBe('interactive');
+    expect(info.stage).toBeNull();
+    expect(info.duration).toBe(MAX_INFO_DURATION);
+    expect(info.uses).toMatchObject({ three: false, audio: false, game: true, movie: false, stage: true, extraCanvases: 0 });
+    expect(info.uses.style).toBeUndefined();
+    expect(info.uses.fx).toHaveLength(2);
+    expect(info.uses.fx[1].length).toBeLessThan(400);
+    expect(info.assetsMissing).toEqual([]);
+    expect(info.fontsFailed).toHaveLength(50);
+    expect(typeof info.version).toBe('string');
+    expect(sanitizeInfo('nope')).toBeUndefined();
+    expect(sanitizeInfo(null)).toBeUndefined();
+  });
+
+  it('keeps a well-formed report as it is', () => {
+    const good = { version: '1.0.0', mode: 'headless' as const, stage: { width: 1920, height: 1080, aspect: 16 / 9 }, duration: 6, uses: { three: true, audio: true, game: false, movie: false, fx: ['bloom'], style: 'noir', stage: true, extraCanvases: 1 }, assetsMissing: ['a.png'], fontsFailed: [] };
+    expect(sanitizeInfo(good)).toEqual(good);
+  });
+
+  it('does not let a forged duration reach the timeline', () => {
+    const s = reduce([{ type: 'cv:ready', channel: ch, info: { duration: 'long' } as never }]);
+    expect(s.duration).toBeUndefined();
   });
 });

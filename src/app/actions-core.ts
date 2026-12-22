@@ -12,10 +12,10 @@ import { INTENT_PARAMS, deferIntent, readLaunchIntent, runIntent } from './launc
 import { applyServiceWorkerUpdate, registerServiceWorker } from './pwa';
 import { errorText } from './redact';
 import { goBack, navigateTo, routeFromLocation, startRouter } from './router';
-import { cancelAllWork } from './run-registry';
+import { cancelAllWork, settleAllWork } from './run-registry';
 import { setKeepAwake } from './wake-lock';
 import { clearToasts, dismiss, show } from './toasts';
-import { applyCachedModels, readModelsCache, syncConnectionState, withEnvironmentDefaults } from './actions-settings';
+import { adoptStoredSettings, applyCachedModels, readModelsCache, syncConnectionState, withEnvironmentDefaults } from './actions-settings';
 import { isFresh } from './models-cache';
 import { deleteDatabase, DB_NAME, isAppStorage, isQuotaError } from '../storage';
 import {
@@ -29,6 +29,7 @@ import {
   installPrompt,
   isStandalone,
   online,
+  route,
   settings,
   storageInfo,
   type Route,
@@ -40,8 +41,12 @@ type CoreActions = Pick<
 >;
 
 const CLAUDE_DETECT_TIMEOUT_MS = 2500;
+/** Longest a reset waits for stopped runs to wind down before it deletes the data. */
+const RESET_SETTLE_MS = 1500;
 
 let initPromise: Promise<void> | null = null;
+/** "Reset app" is wiping storage and will restart the page: no flushes, no leave prompt. */
+let resetting = false;
 let lastPersistErrorAt = 0;
 
 export function coreActions(self: AppActions): CoreActions {
@@ -71,13 +76,15 @@ export function coreActions(self: AppActions): CoreActions {
   }
 
   function wirePageLifecycle(services: CoreServices): void {
-    const flush = () => void services.projects.flush().catch(() => undefined);
+    const flush = () => {
+      if (!resetting) void services.projects.flush().catch(() => undefined);
+    };
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flush();
     });
     window.addEventListener('pagehide', flush);
     window.addEventListener('beforeunload', (e) => {
-      if (!busy.peek()) return;
+      if (resetting || !busy.peek()) return;
       // Desktop browsers ask before leaving while a build or export runs.
       e.preventDefault();
       e.returnValue = '';
@@ -120,6 +127,12 @@ export function coreActions(self: AppActions): CoreActions {
           },
           onVersionChange: () =>
             self.toast('CodeVid was updated in another tab.', 'warn', { action: { label: 'Reload', run: () => page.reload() }, timeoutMs: 0 }),
+          onRemoteDelete: (projectId) => {
+            const at = route.peek();
+            if (at.name !== 'studio' || at.projectId !== projectId) return;
+            self.navigate({ name: 'projects' }, { replace: true });
+            self.toast('This project was deleted in another window.', 'info');
+          },
         }),
       ]);
       inClaudeApp.value = inClaude;
@@ -158,6 +171,10 @@ export function coreActions(self: AppActions): CoreActions {
       if (initial.name === 'studio') void self.openProject(initial.projectId);
 
       wirePageLifecycle(services);
+      // Settings saved in another window (projects and shortcuts follow on their own).
+      services.sync?.subscribe((message) => {
+        if (message.type === 'settings' && !resetting) void adoptStoredSettings(self);
+      });
       appReady.value = true;
       void backgroundStartup(services, isFresh(modelsCache, Date.now())).catch((e: unknown) => console.warn('[init] background startup:', errorText(e)));
     } catch (e) {
@@ -205,18 +222,23 @@ export function coreActions(self: AppActions): CoreActions {
     },
 
     async resetApp() {
+      resetting = true;
       cancelAllWork();
       const services = hasServices() ? getCoreServices() : null;
       if (services) {
-        const { storage } = services;
+        const { storage, projects } = services;
+        // Nothing may write after the wipe: pending saves, stopped runs' final state and the
+        // page-hide flush would otherwise re-create the database with the deleted projects.
+        projects.dispose();
+        services.sync?.close();
+        await settleAllWork(RESET_SETTLE_MS);
         try {
-          if (isAppStorage(storage)) {
-            await storage.clearAll();
-            storage.close();
-          }
+          if (isAppStorage(storage)) await storage.clearAll();
         } catch {
           // Deleting the database below covers it.
         }
+        // Closed for good: later operations reject instead of re-opening (re-creating) the database.
+        if (isAppStorage(storage)) storage.close();
       }
       if (typeof indexedDB !== 'undefined') await deleteDatabase(DB_NAME);
       for (const job of exportJobs.peek()) if (job.result?.url) URL.revokeObjectURL(job.result.url);

@@ -41,9 +41,13 @@ export function isProviderError(value: unknown): value is ProviderError {
   return value instanceof ProviderError;
 }
 
-/** Errors worth retrying while polling a long job (the job itself is still fine). */
+/**
+ * Errors worth retrying while following a long job (the job itself is still fine): network blips,
+ * one request running past its own time limit or a gateway 408/504, rate limits and 5xx. A user
+ * cancel or the overall deadline aborts the job signal instead, and poll() checks that first.
+ */
 export function isTransient(error: ProviderError): boolean {
-  if (error.code === 'network' || error.code === 'rate_limited') return true;
+  if (error.code === 'network' || error.code === 'rate_limited' || error.code === 'timeout') return true;
   return error.code === 'unknown' && (error.status === undefined || error.status >= 500);
 }
 
@@ -166,7 +170,11 @@ const QUOTA_CODE_RE = /insufficient_quota|quota_exceeded|payment_required|paid_p
 const QUOTA_TEXT_RE =
   /insufficient[_ ]quota|quota[_ ]exceeded|exceeded your current quota|billing|insufficient (?:credits|balance|funds)|out of credits|credits? (?:exhausted|balance)|exhausted balance|user is locked|payment|paid plan|limit: 0|free tier/i;
 const RATE_TEXT_RE = /per ?minute|per ?second|rate[_ ]?limit|too many requests|concurrent|retry in [\d.]+ ?s|try again in/i;
+/** A zero allowance (Gemini's free tier for paid-only models) never resets by waiting, whatever "retry in" says. */
+const ZERO_LIMIT_RE = /\blimit: ?0(?!\d|\.\d)/i;
 const AUTH_CODE_RE = /api_key_invalid|invalid_api_key|invalid_key|unauthenticated|incorrect api key|missing_permissions/;
+/** A valid key without a permission (OpenAI restricted keys: "insufficient permissions … Missing scopes: …"). */
+export const SCOPE_TEXT_RE = /insufficient permissions|missing scopes?\b/i;
 
 export interface ParsedHttpError {
   code: ProviderErrorCode;
@@ -235,10 +243,10 @@ export function classifyHttpError(status: number, body: unknown): ParsedHttpErro
   if (status === 402 || QUOTA_CODE_RE.test(codeText)) return { code: 'quota', detail: message };
   if (AUTH_CODE_RE.test(codeText) || status === 401) {
     // A key without a scope is still a valid key: keep the provider's explanation.
-    return { code: 'auth', detail: /missing_permissions/.test(codeText) || status !== 401 ? message : undefined };
+    return { code: 'auth', detail: /missing_permissions/.test(codeText) || SCOPE_TEXT_RE.test(text) || status !== 401 ? message : undefined };
   }
   if (status === 429 || /resource_exhausted|rate_limit|too_many_concurrent_requests|system_busy/.test(codeText)) {
-    if (QUOTA_TEXT_RE.test(text) && !RATE_TEXT_RE.test(text)) return { code: 'quota', detail: message };
+    if (ZERO_LIMIT_RE.test(text) || (QUOTA_TEXT_RE.test(text) && !RATE_TEXT_RE.test(text))) return { code: 'quota', detail: message };
     return { code: 'rate_limited', detail: message };
   }
   if (status === 403) return { code: QUOTA_TEXT_RE.test(text) ? 'quota' : 'auth', detail: message };

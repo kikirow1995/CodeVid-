@@ -3,7 +3,7 @@ import type { ModelInfo } from '../types';
 import { KNOWN_MODELS, modelInfoFor, pricingFor, supportsServerFallback } from './catalogue';
 import { parseModelId } from './model-id';
 import { mapApiModel, type ApiModelRecord } from './model-map';
-import { clampEffort, estimateCostUsd, latestModel, pickModelForTier, resolveModel, sortModels } from './model-select';
+import { clampEffort, estimateCostUsd, isLongPrompt, latestModel, pickModelForTier, resolveModel, sortModels } from './model-select';
 
 function model(id: string, extra: Partial<ModelInfo> = {}): ModelInfo {
   return { ...modelInfoFor(id), source: 'api', ...extra };
@@ -237,5 +237,18 @@ describe('estimateCostUsd', () => {
 
   it('returns undefined for unknown prices', () => {
     expect(estimateCostUsd('claude-opus-9', { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, [])).toBeUndefined();
+  });
+
+  it('prices Claude Haiku 5.5 requests with prompts over 100K tokens at the long-prompt rate card', () => {
+    const short = { input: 60_000, output: 1_000, cacheRead: 40_000, cacheWrite: 0 };
+    const long = { input: 60_000, output: 1_000, cacheRead: 40_001, cacheWrite: 0 };
+    expect(isLongPrompt('claude-haiku-5-5', short)).toBe(false);
+    expect(isLongPrompt('claude-haiku-5-5', long)).toBe(true);
+    expect(isLongPrompt('claude-opus-5-5', long)).toBe(false);
+    const usage = { input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000, cacheWrite: 0 };
+    expect(estimateCostUsd('claude-haiku-5-5', usage, [])).toBeCloseTo(0.1 + 0.5 + 0.01, 6);
+    expect(estimateCostUsd('claude-haiku-5-5', usage, [], { longPrompt: true })).toBeCloseTo(0.5 + 2.5 + 0.05, 6);
+    // Models without a long-prompt card keep their price.
+    expect(estimateCostUsd('claude-opus-5-5', usage, [], { longPrompt: true })).toBeCloseTo(4 + 20 + 0.2, 6);
   });
 });

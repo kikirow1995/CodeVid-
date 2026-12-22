@@ -153,6 +153,8 @@ export async function exportStandaloneHtml(ctx: PreviewContext, project: Preview
   const { blobs } = await ctx.readAssets(project);
   const encoded = await encodeAssets(blobs);
   const built = await ctx.build(project, 'interactive', {
+    // A file of its own plays in its own tab: no loop guard needed (or wanted in the code).
+    loopGuard: false,
     // The asset data element must precede the bootstrap, which must precede the runtime.
     headPrelude: ({ libs }) =>
       `<script type="application/json" id="${ASSETS_ELEMENT_ID}">${safeJson(encoded)}</script>\n` +

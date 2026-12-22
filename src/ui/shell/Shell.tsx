@@ -44,7 +44,7 @@ function Frame({ route: r }: { route: Route }) {
   // Imperative sheets belong to the screen that opened them.
   const lastKey = useRef(key);
   useEffect(() => {
-    if (lastKey.current !== key) closeAllSheets();
+    if (lastKey.current !== key) void closeAllSheets();
     lastKey.current = key;
   }, [key]);
 

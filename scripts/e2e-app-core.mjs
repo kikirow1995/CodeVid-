@@ -4,7 +4,8 @@
 //   node scripts/e2e-app-core.mjs [--out /tmp/cv-app-app-core] [--port 5183]
 //
 // 1. Real IndexedDB: createStorage() from src/storage, served by the Vite dev server; data
-//    written in one page load is read back after a reload (limits, cascades, blobs, kv, usage).
+//    written in one page load is read back after a reload (limits, cascades, blobs, kv, usage);
+//    two pages (windows) on one project merge their saves instead of overwriting each other.
 // 2. Production build (vite build → <out>/dist) served by `vite preview`:
 //    - the service worker registers, precaches every file of the build and controls the page;
 //    - the manifest parses without errors in Chromium and every icon it lists is a real PNG/SVG;
@@ -248,6 +249,79 @@ async function storageChecks(browser) {
     JSON.stringify(second.afterDelete),
   );
   check('clearAll empties every store', second.afterClear.list === 0 && second.afterClear.settings === null);
+
+  // Two windows (two pages: two database connections and a real BroadcastChannel) on one project.
+  const other = await context.newPage();
+  other.on('pageerror', (e) => errors.push(e.message));
+  await other.goto(`${BASE}/manifest.webmanifest`);
+  const windowSetup = (p) =>
+    p.evaluate(async () => {
+      const { createStorage, deleteDatabase } = await import('/src/storage/index.ts');
+      const { createProjectGateway } = await import('/src/app/projects.ts');
+      const { createSyncChannel } = await import('/src/app/sync.ts');
+      const storage = await createStorage({ dbName: 'codevid-e2e-windows' });
+      window.__e2e = { storage, deleteDatabase, removed: [] };
+      window.__e2e.gw = createProjectGateway({
+        storage,
+        debounceMs: 5,
+        sync: createSyncChannel('codevid-sync:codevid-e2e-windows'),
+        onRemoteDelete: (id) => window.__e2e.removed.push(id),
+      });
+    });
+  await windowSetup(page);
+  await windowSetup(other);
+  await page.evaluate(async () => {
+    const { newProject } = await import('/src/app/project-model.ts');
+    const { DEFAULT_SETTINGS } = await import('/src/app/defaults.ts');
+    await window.__e2e.gw.add(newProject('w1', { kind: 'video' }, DEFAULT_SETTINGS.defaults, [], 1000));
+  });
+  await other.evaluate(() => window.__e2e.gw.load('w1'));
+  await page.evaluate(async () => {
+    await window.__e2e.gw.writeFile('w1', 'main.js', 'CV.start()');
+    await window.__e2e.gw.snapshot('w1', 'Build 1');
+    await window.__e2e.gw.flush();
+  });
+  const refreshed = await other
+    .waitForFunction(() => window.__e2e.gw.get('w1')?.files['main.js']?.content === 'CV.start()', null, { timeout: 5000 })
+    .then(() => true, () => false);
+  check('a second window sees the first one\'s saves (BroadcastChannel)', refreshed);
+  // A hidden window gets no refresh; its save must merge, not overwrite.
+  await other.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
+  await page.evaluate(async () => {
+    await window.__e2e.gw.writeFile('w1', 'a.js', 'from the first window');
+    await window.__e2e.gw.flush();
+  });
+  await other.evaluate(async () => {
+    await window.__e2e.gw.setRating('w1', 1);
+    await window.__e2e.gw.flush();
+  });
+  const merged = await page.evaluate(async () => {
+    const p = await window.__e2e.storage.getProject('w1');
+    return { files: Object.keys(p.files).sort(), versions: p.versions.length, rating: p.rating };
+  });
+  check(
+    'a stale window merges its change instead of overwriting newer work',
+    JSON.stringify(merged.files) === '["a.js","main.js"]' && merged.versions === 1 && merged.rating === 1,
+    JSON.stringify(merged),
+  );
+  await page.evaluate(() => window.__e2e.gw.remove('w1'));
+  const late = await other.evaluate(async () => {
+    try {
+      await window.__e2e.gw.setMeta('w1', { title: 'late' });
+    } catch {
+      // already dropped
+    }
+    await window.__e2e.gw.flush();
+    return { removed: window.__e2e.removed, cached: Boolean(window.__e2e.gw.get('w1')) };
+  });
+  const stored = await page.evaluate(async () => {
+    const p = await window.__e2e.storage.getProject('w1');
+    window.__e2e.storage.close();
+    await window.__e2e.deleteDatabase('codevid-e2e-windows');
+    return p ?? null;
+  });
+  await other.evaluate(() => window.__e2e.storage.close());
+  check('a project deleted in one window is not re-created by another', stored === null && !late.cached && late.removed.includes('w1'), JSON.stringify(late));
   check('no page errors during storage checks', errors.length === 0, errors.join(' | '));
   await context.close();
   await stopServer();

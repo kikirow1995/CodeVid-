@@ -202,6 +202,13 @@ export interface Review {
   summary: string;
 }
 
+/**
+ * Output room for a review. The verdict is short, but adaptive thinking counts toward the cap and
+ * can't be turned off on every model (Claude Opus 5.5 always thinks).
+ */
+export const REVIEW_MAX_TOKENS = 16_000;
+
+/** The frames' review. null without frames; throws when Claude gave no usable verdict. */
 export async function visionReview(o: {
   connection: ClaudeConnection;
   model: string;
@@ -225,12 +232,15 @@ export async function visionReview(o: {
       system: REVIEW_SYSTEM,
       prompt: [{ role: 'user', content }],
       jsonSchema: REVIEW_SCHEMA,
-      maxTokens: 2000,
+      maxTokens: REVIEW_MAX_TOKENS,
       signal,
     }),
   );
   o.onUsage?.(res.modelUsed || o.model, res.usage);
-  return sanitizeReview(res.json ?? parseLooseJson(res.text));
+  const review = sanitizeReview(res.json ?? parseLooseJson(res.text));
+  // No verdict is a failed review, not a passing one.
+  if (!review) throw new Error(res.stopReason === 'max_tokens' ? 'the review ran out of room before its verdict' : 'the review gave no usable verdict');
+  return review;
 }
 
 export function sanitizeReview(raw: unknown): Review | null {

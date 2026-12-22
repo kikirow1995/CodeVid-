@@ -73,7 +73,7 @@ export function checkDuration(rc: RunContext): number {
 }
 
 export function systemFor(rc: RunContext, role: BuildRole): string {
-  return buildSystemPrompt({ role, kind: rc.decision.kind, protocol: rc.protocol, readTools: rc.caps.toolRounds > 0, reference: rc.reference });
+  return buildSystemPrompt({ role, kind: rc.decision.kind, protocol: rc.protocol, readTools: rc.caps.toolRounds > 0, learning: rc.settings.learning.autoLearn, reference: rc.reference });
 }
 
 export function toolEnvFor(rc: RunContext, role: AgentRole, model: string, owned: ReadonlySet<string> | null): ToolEnv {
@@ -89,6 +89,7 @@ export function toolEnvFor(rc: RunContext, role: AgentRole, model: string, owned
     vision: rc.caps.toolResultImages && hasVision(rc.models, model),
     readLimit: rc.protocol === 'inline' ? INLINE_READ_LIMIT : API_READ_LIMIT,
     shortcutStatus: () => (rc.settings.learning.requireApproval ? 'pending' : 'active'),
+    learning: () => rc.settings.learning.autoLearn,
     secrets: rc.secrets,
     defaultStyle: rc.request.style,
     hooks: rc.hooks,

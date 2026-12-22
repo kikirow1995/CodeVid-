@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { InlineParser, type InlineOp, stripInlineBlocks } from './inline-protocol';
+import { InlineParser, type InlineOp, saysItContinues, stripInlineBlocks } from './inline-protocol';
 
 /** Feed `text` in chunks of `size` and collect every operation. */
 function parseChunks(text: string, size: number): { ops: InlineOp[]; end: ReturnType<InlineParser['end']>; parser: InlineParser } {
@@ -160,6 +160,28 @@ describe('InlineParser', () => {
     expect(parseChunks('=====FILE: a.js=====\na\n=====END FILE=====\n=====CONTINUE=====\n', 5).end.wantsContinue).toBe(true);
     expect(parseChunks('Part one done. I will continue with the audio in the next message.', 7).end.wantsContinue).toBe(true);
     expect(parseChunks('All done — enjoy!', 7).end.wantsContinue).toBe(false);
+  });
+
+  it('tells a promise to go on from an offer of more work', () => {
+    for (const promise of [
+      "I'll continue with the remaining files in the next message.",
+      '(Continued in the next message.)',
+      'To be continued',
+      'Part 1 of 2, continuing in the next reply.',
+      'I ran out of room. I will finish main.js in the next part. Continuing in the following response.',
+    ]) {
+      expect(saysItContinues(promise), promise).toBe(true);
+    }
+    for (const offer of [
+      "Your neon title glows in on a dark street. Happy to continue refining it — just send another message with what you'd like next, like a punchier intro or a 9:16 version.",
+      "Let me know in your next message if you'd like me to continue.",
+      'Next, you could ask me to continue the story in another part.',
+      'I can continue in another message if you want more scenes.',
+      'Want me to continue with a sequel in another part?',
+      'All done — enjoy!',
+    ]) {
+      expect(saysItContinues(offer), offer).toBe(false);
+    }
   });
 
   it('a CONTINUE marker followed by more blocks no longer asks to continue', () => {

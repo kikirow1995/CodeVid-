@@ -25,7 +25,7 @@ const out = await media.generateImage({ name: 'hero.png', prompt: 'A lighthouse 
 | --- | --- | --- | --- | --- |
 | image | `gpt-image-2.6-sunburst` | — | `gemini-nano-banana-3` | `google/nano-banana-2.1` (+ FLUX.2 max/pro, Seedream 5 Lite, Ideogram 3 Transparent) |
 | video | — (Sora API shut down 24 Sep 2026) | — | `gemini-omni-1.2-flash` | `kling/v4/text-to-video` (+ Seedance 2.5, Gemini Omni 1.1, Hailuo H3 Max, Wan 3.0, LTX 2.5 Fast) |
-| speech | `gpt-4o-mini-tts` (retires 6 Jan 2027) | `eleven_v4` | `gemini-3.8-flash-tts` | `elevenlabs/tts/eleven-v4` (+ Gemini 3.8 TTS, Kokoro) |
+| speech | `gpt-4o-mini-tts` (until 6 Jan 2027, when OpenAI shuts its Speech API models down) | `eleven_v4` | `gemini-3.8-flash-tts` | `elevenlabs/tts/eleven-v4` (+ Gemini 3.8 TTS, Kokoro) |
 | sound | — | `eleven_text_to_sound_v3` | — | `elevenlabs/sound-effects/v3` (+ Mirelo SFX 2.0, MMAudio v2) |
 | music | — | `music_v2_5` | `lyria-4` | `elevenlabs/music/v2.5` (+ Lyria 3.5, ACE-Step) |
 
@@ -39,7 +39,8 @@ endpoint id gets a best-guess input with the common field names.
 2. then the automatic order (`AUTO_ORDER` in `catalog.ts`): image Gemini → OpenAI → fal · video Gemini → fal ·
    speech ElevenLabs → Gemini → fal → OpenAI · sound ElevenLabs → fal · music ElevenLabs → Gemini → fal,
 
-skipping providers without a key or without the capability. The model is `models["provider:cap"]` or the
+skipping providers without a key or without the capability (`supports()`: OpenAI speech ends on 6 Jan 2027 UTC,
+after which `pick`/`isAvailable` never choose it). The model is `models["provider:cap"]` or the
 provider default. A request's `model` routes to the provider that lists it (or to the request's `provider`
 for custom ids); a model that belongs to another provider, or to one without a key, is ignored.
 
@@ -55,7 +56,8 @@ Claude) and when no configured provider supports the capability.
 - **Style**: `ImageRequest.style` appends a style description (`STYLE_PROMPTS`) to the prompt.
 - **References** (`ImageRequest.references`): loaded with `ctx.getAsset`, re-encoded to ~2K when huge (browser
   only), sent as multipart `image[]` (OpenAI edits, up to 16), inline base64 parts (Gemini, up to 14) or data
-  URIs (fal `/edit` endpoints, up to 10). Missing or non-image assets are skipped with a warning.
+  URIs (fal `/edit` endpoints, up to 10). Missing or non-image assets are skipped with a warning. OpenAI edits
+  take PNG, WebP or JPEG only, so GIF references are re-encoded to PNG (browser) or skipped with a warning.
 - **Image-to-video** (`VideoRequest.image`): the start frame is required to exist (a missing one is an
   `invalid` error naming the asset). Gemini: image part + `video_config.task = "image_to_video"`; fal: the
   model's image-to-video endpoint with a data URI.
@@ -67,7 +69,10 @@ Claude) and when no configured provider supports the capability.
   folded into the direction where there is no speed parameter). `voice` may be an id, a name, or a description
   ("deep male narrator", "warm British woman") matched against the provider's voices (`voices.ts`); ElevenLabs
   matches against the account's own list (`GET /v2/voices`, cached 10 min) and passes raw 20-character voice ids
-  through.
+  through (they need no list). ElevenLabs' built-in Default voices stand in only while the list can't be read
+  (no "Voices: Read", a failed request) and only until 31 Dec 2026; from then on such a line fails with the fix
+  ("enable Voices: Read"). An empty account list is the real list (accounts made since March 2026 have no
+  Default voices): the line fails with "add a voice to My Voices".
 - **Outputs**: `MediaOutput.blob` with the sniffed MIME type; width/height/duration probed from the bytes (PNG,
   JPEG, WebP, GIF, MP4/MOV, MP3, WAV) or taken from the provider's metadata. `meta.fileName` is the request's
   name with the right extension (`.png .jpg .webp .mp4 .mp3 .wav …`); `meta.warnings` lists non-fatal notes.
@@ -78,9 +83,13 @@ Claude) and when no configured provider supports the capability.
 Gemini video (background interaction) and every fal job (queue API) are polled with exponential backoff
 (2 s → 10 s), reporting `ctx.onProgress(fraction | undefined, message)` — queue position, percentages parsed
 from fal logs, elapsed time, download progress. `ctx.signal` aborts every request and poll; the overall
-deadlines are image 5 min, video 15 min, speech/sound 3 min, music 10 min. On cancel or timeout the remote job
-is cancelled too (Gemini `POST /interactions/{id}/cancel`, fal `PUT …/requests/{id}/cancel`). A request the
-provider rejected without doing work (429/503, not quota) is retried once after `Retry-After`.
+deadlines are image 5 min, video 15 min, speech/sound 3 min, music 10 min. One failed status check (a blip, a
+5xx/504, a 429, or a check running past its own 30 s/60 s limit) is retried, up to 5 in a row; only the job
+signal (cancel, overall deadline) ends the loop at once. When the app stops following a job before it finishes,
+the remote job is cancelled too (Gemini `POST /interactions/{id}/cancel`, fal `PUT …/requests/{id}/cancel`).
+A finished fal job's result is fetched with up to 3 retries (transport failures, slow answers, 429/502/503/504),
+as in `@fal-ai/client`. A request the provider rejected without doing work (429/503, not quota) is retried once
+after `Retry-After`.
 
 ## Errors
 
@@ -90,13 +99,13 @@ show and says how to fix it:
 | code | when | message (example) |
 | --- | --- | --- |
 | `auth` | 401/403, invalid key codes | "OpenAI rejected the API key. Check your OpenAI key in Settings." |
-| `quota` | 402, insufficient_quota, quota_exceeded, billing | "… out of credits or over its quota. Add credits … (Settings → Billing)." |
+| `quota` | 402, insufficient_quota, quota_exceeded, billing, a zero limit (`limit: 0`, Gemini free tier) | "… out of credits or over its quota. Add credits … (Settings → Billing)." |
 | `rate_limited` | 429 / RESOURCE_EXHAUSTED per-minute limits | "… rate-limiting requests right now. Wait about 7 s and try again." |
 | `policy` | moderation/safety codes or text, text-only refusals | "… blocked this request with its safety filters: <provider's reason>. Rephrase …" |
 | `invalid` | other 4xx, bad settings (relay URL, model id), missing start image | "… couldn't process the request: <reason>" |
 | `cors` | fetch failed but the host answers a no-cors probe | "Your browser blocked the direct call to … (CORS). Deploy the CORS relay …" |
 | `network` | offline / host unreachable | "Couldn't reach … Check your internet connection and try again." |
-| `timeout` | overall deadline or 408/504 | "… took too long (over 15 min). Try again, or choose a faster model …" |
+| `timeout` | overall deadline, a request past its own limit, or 408/504 (retried while polling) | "… took too long (over 15 min). Try again, or choose a faster model …" |
 | `cancelled` | `ctx.signal` aborted | "Cancelled." |
 | `no_provider` | nothing configured / artifact build | "No provider for video is set up. Add a Google Gemini or fal.ai key in Settings → Providers." |
 | `unknown` | 5xx, empty or unreadable results | "… had a problem (HTTP 500): … Try again in a moment." |
@@ -104,8 +113,9 @@ show and says how to fix it:
 Provider text is cleaned before it reaches a message: the key itself and anything key-shaped (`sk-…`, `AIza…`,
 fal `id:secret`, bearer tokens, long tokens) is replaced. Nothing in this module logs.
 
-`testKey(provider, key)` never throws. It makes the cheapest authenticated call — OpenAI `GET /v1/models`,
-ElevenLabs `GET /v2/voices?page_size=1` (a restricted key without "Voices: Read" still passes, with a note),
+`testKey(provider, key)` never throws. It makes the cheapest authenticated call — OpenAI `GET /v1/models` (a
+restricted key without "Models: Read" still passes, with a note), ElevenLabs `GET /v2/voices?page_size=1` (a
+restricted key without "Voices: Read" still passes, with a note that voice-overs need it),
 Gemini `GET /v1beta/models?pageSize=1`, fal `POST rest.fal.ai/tokens/` (a 2-minute token) — and returns
 `{ ok, message }` (an out-of-credit key is `ok: true` with the billing message).
 
@@ -138,8 +148,10 @@ From web search only (not in the SDKs, so treat as best effort):
 
 - Gemini Omni 1.2 Flash renders up to 15 s (1.1: up to 10 s); the `duration` is sent as `"8s"`-style strings.
 - Gemini 3.8 TTS reads input verbatim and takes style through `speech_metadata` annotations.
-- ElevenLabs retires its default premade voices on 31 Dec 2026 — the live voice list is always preferred;
-  the curated fallback IDs come from the SDK (Rachel, George, Alice) and long-standing premade IDs.
+- ElevenLabs' help center: Default (premade) voices expire on 31 Dec 2026 and are only available to accounts
+  created before March 2026; "Infinity" voices in the Voice Library replace them. The live voice list is always
+  preferred; the curated fallback IDs (Rachel, George, Alice from the SDK, the rest long-standing premade IDs)
+  are date-gated (`elevenLabsFallbackVoices`).
 - Prices in `PROVIDERS[].notes` are rough guides; each provider's pricing page is authoritative.
 
 ## Files
