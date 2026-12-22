@@ -446,7 +446,8 @@ export interface ShapeNode extends Node2D {
   trimStart: number;
 }
 
-export interface ShapeOptions extends Partial<Pick<Node2D, 'x' | 'y' | 'rotation' | 'scale' | 'alpha' | 'z' | 'blend'>> {
+/** Style (fill, stroke, lineWidth, glow…) may stand directly here or in `style`. */
+export interface ShapeOptions extends Partial<Pick<Node2D, 'x' | 'y' | 'rotation' | 'scale' | 'alpha' | 'z' | 'blend'>>, ShapeStyle {
   w?: number;
   h?: number;
   r?: number;
@@ -985,35 +986,52 @@ export interface Character2D extends Node2D {
 export interface Anim {
   /** Seconds from scene start. */
   at: number;
-  duration: number;
-  /** Target values (x, y, scale, rotation, alpha, or any numeric/color prop of the element). */
-  to: Record<string, number | string>;
+  /** Default 0.6. */
+  duration?: number;
+  /** Target values: x, y, scale, rotation, alpha, any numeric/color prop of the element, a character's action, expression or facing. */
+  to?: Record<string, number | string>;
   ease?: EaseName;
+  /** The values may also stand directly here: { at: 2, x: '70%', action: 'jump' }. */
+  [prop: string]: number | string | Record<string, number | string> | undefined;
 }
 
+/** `false` or 'none' = transparent (a 3D scene below shows). */
 export type MovieBackground =
   | Color
-  | { gradient: Color[]; angle?: number }
-  | { image: string; kenBurns?: { from?: { scale?: number; x?: number; y?: number }; to?: { scale?: number; x?: number; y?: number } } }
+  | false
   | { video: string; loop?: boolean; volume?: number }
-  | { sky: 'day' | 'sunset' | 'night' | 'space' | 'storm' | 'dawn' | 'underwater' }
-  | { pattern: 'dots' | 'grid' | 'stripes' | 'noise' | 'waves'; colors?: Color[] };
+  | (/** Hills and a ground band at the characters' feet; true = match the sky. */ { ground?: true | 'grass' | 'sand' | 'snow' | 'dirt' | 'stone' | 'road' | 'street' | 'moon' | 'mars' | 'lava' | Color } & (
+      | { color: Color }
+      | { gradient: Color[]; angle?: number }
+      | { image: string; kenBurns?: false | { from?: { scale?: number; x?: number; y?: number }; to?: { scale?: number; x?: number; y?: number } } }
+      | { sky: 'day' | 'sunset' | 'night' | 'space' | 'storm' | 'dawn' | 'underwater' }
+      | { pattern: 'dots' | 'grid' | 'stripes' | 'noise' | 'waves'; colors?: Color[] }
+    ));
 
 /** Design units, a share of the stage like '25%', or a name: left/center/right, top/middle/bottom, floor (where characters stand). */
 export type MoviePos = number | string;
 
-export type MovieElement = { id?: string; in?: number; out?: number; z?: number; animate?: Anim[]; layer?: LayerName } & (
-  | { type: 'text'; text: string; x?: MoviePos; y?: MoviePos; style?: KineticTextOptions }
-  | { type: 'title'; text: string; subtitle?: string; layout?: 'center' | 'lower' | 'upper' | 'left'; style?: KineticTextOptions }
-  | { type: 'lowerThird'; name: string; role?: string; accent?: Color }
-  | { type: 'image'; asset: string; x?: MoviePos; y?: MoviePos; w?: number; h?: number; fit?: 'cover' | 'contain' | 'fill'; radius?: number }
-  | { type: 'video'; asset: string; x?: MoviePos; y?: MoviePos; w?: number; h?: number; fit?: 'cover' | 'contain' | 'fill'; loop?: boolean; volume?: number }
-  | { type: 'shape'; shape: ShapeKind; x?: MoviePos; y?: MoviePos; options?: ShapeOptions }
-  | { type: 'character'; character: CharacterSpec; x?: MoviePos; y?: MoviePos; scale?: number; action?: CharacterAction; expression?: Expression; facing?: 1 | -1 | 'left' | 'right'; walkTo?: { x: MoviePos; y?: MoviePos; /** Default: when the previous leg arrives. */ at?: number; run?: boolean; /** Design units per second. */ speed?: number }[] }
-  | { type: 'particles'; preset: ParticlePreset; x?: MoviePos; y?: MoviePos; options?: Partial<ParticleOptions> }
-  | { type: 'bars'; data: { label: string; value: number; color?: Color }[]; x?: MoviePos; y?: MoviePos; w?: number; h?: number; title?: string }
-  | { type: 'counter'; from: number; to: number; x?: MoviePos; y?: MoviePos; prefix?: string; suffix?: string; decimals?: number; style?: TextStyle }
-  | { type: 'custom'; x?: MoviePos; y?: MoviePos; /** Drawn from the element's x/y (0, 0 by default). */ draw: (ctx: CanvasRenderingContext2D, t: number, sceneTime: number) => void }
+/** Text style keys may stand directly on a text, title or counter element, or in its `style`. */
+type MovieText = TextStyle & Pick<KineticTextOptions, 'effect' | 'by' | 'stagger' | 'idle'>;
+type MovieEntrance = 'fade' | 'rise' | 'pop' | 'zoom' | 'none';
+
+export type MovieElement = {
+  id?: string; in?: number; out?: number; z?: number; layer?: LayerName; animate?: Anim[];
+  x?: MoviePos; y?: MoviePos; scale?: number; rotation?: number; alpha?: number;
+  /** Over the type's default (text animates with `effect` instead). */
+  enter?: MovieEntrance; exit?: MovieEntrance;
+} & (
+  | ({ type: 'text'; text: string; style?: KineticTextOptions } & MovieText)
+  | ({ type: 'title'; text: string; subtitle?: string; layout?: 'center' | 'lower' | 'upper' | 'left'; accent?: Color; style?: KineticTextOptions; subtitleStyle?: TextStyle } & MovieText)
+  | { type: 'lowerThird'; name: string; role?: string; accent?: Color; panel?: Color; color?: Color }
+  | { type: 'image'; asset: string; w?: number; h?: number; fit?: 'cover' | 'contain' | 'fill'; radius?: number }
+  | { type: 'video'; asset: string; w?: number; h?: number; fit?: 'cover' | 'contain' | 'fill'; radius?: number; loop?: boolean; volume?: number }
+  | ({ type: 'shape'; shape: ShapeKind; options?: ShapeOptions } & Omit<ShapeOptions, 'x' | 'y'>)
+  | { type: 'character'; character: CharacterSpec; action?: CharacterAction; expression?: Expression; facing?: 1 | -1 | 'left' | 'right'; walkTo?: { x: MoviePos; y?: MoviePos; /** Default: when the previous leg arrives. */ at?: number; run?: boolean; /** Design units per second. */ speed?: number }[] }
+  | ({ type: 'particles'; preset: ParticlePreset; options?: Partial<ParticleOptions> } & Omit<Partial<ParticleOptions>, 'alpha'>)
+  | { type: 'bars'; data: ({ label: string; value: number; color?: Color } | [string, number] | number)[] | Record<string, number>; w?: number; h?: number; title?: string; /** Label or index: the others step back. */ highlight?: string | number; prefix?: string; suffix?: string; decimals?: number; /** Default: more than 7 bars or long labels. */ horizontal?: boolean; colors?: Color[]; card?: boolean }
+  | ({ type: 'counter'; to: number; /** Default 0. */ from?: number; /** Default 1.8. */ duration?: number; ease?: EaseName; prefix?: string; suffix?: string; decimals?: number; separator?: string; style?: TextStyle } & MovieText)
+  | { type: 'custom'; /** Drawn from the element's x/y (0, 0 by default). */ draw: (ctx: CanvasRenderingContext2D, t: number, sceneTime: number) => void }
 );
 
 export interface MovieVoice {
@@ -1025,6 +1043,9 @@ export interface MovieVoice {
   at?: number;
   /** Element id of a character to lip-sync. */
   speaker?: string;
+  rate?: number;
+  /** Speech bubble at the speaker. */
+  bubble?: boolean;
 }
 
 export interface MovieScene {
@@ -1033,13 +1054,16 @@ export interface MovieScene {
   duration?: number;
   background?: MovieBackground;
   /** Transition INTO this scene. */
-  transition?: { type: TransitionName; duration?: number };
-  camera?: { from?: { x?: number; y?: number; zoom?: number; rotation?: number }; to?: { x?: number; y?: number; zoom?: number; rotation?: number }; ease?: EaseName; shake?: number };
+  transition?: TransitionName | { type: TransitionName; duration?: number };
+  /** Default: a slow push-in. false = locked. */
+  camera?: false | { from?: { x?: number; y?: number; zoom?: number; rotation?: number }; to?: { x?: number; y?: number; zoom?: number; rotation?: number }; ease?: EaseName; shake?: number };
   elements?: MovieElement[];
-  voice?: MovieVoice[];
-  sfx?: { name: SfxName | string; at: number; volume?: number }[];
+  voice?: (string | MovieVoice)[];
+  /** A sound by name (at 0) or with its time; also an audio asset's name. */
+  sfx?: (SfxName | string | { name: SfxName | string; at?: number; volume?: number })[];
   fx?: FxPassSpec[];
-  ambience?: AmbienceName;
+  /** 'none' silences the movie's own. */
+  ambience?: AmbienceName | 'none';
   /** Custom per-frame hook (sceneTime = seconds since scene start). */
   onDraw?: (ctx: CanvasRenderingContext2D, t: number, sceneTime: number) => void;
   /** Hook for 3D scenes (requires codevid-3d.js): called once when the scene starts. */
@@ -1049,13 +1073,13 @@ export interface MovieScene {
 export interface MovieSpec {
   title?: string;
   style?: StyleId;
-  /** Background music: procedural options or a generated/uploaded asset. */
-  music?: MusicOptions | { asset: string; volume?: number; loop?: boolean };
+  /** Background music: a mood, procedural options, or a generated/uploaded asset. true = what suits the style. */
+  music?: true | MusicMood | string | MusicOptions | { asset: string; volume?: number; loop?: boolean };
   ambience?: AmbienceName;
   /** Burned-in captions from voice lines. Default true. */
   captions?: boolean | CaptionStyle;
   /** Default transition between scenes. Default { type: 'crossfade', duration: 0.6 }. */
-  transition?: { type: TransitionName; duration?: number };
+  transition?: TransitionName | { type: TransitionName; duration?: number };
   scenes: MovieScene[];
 }
 

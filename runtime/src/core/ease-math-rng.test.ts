@@ -51,6 +51,7 @@ describe('ease', () => {
   it('CV.ease api exposes names and helpers', () => {
     const api = createEaseApi(() => EASES.outCubic, () => {});
     expect(typeof api.outBounce).toBe('function');
+    expect(api.easeOutBounce).toBe(api.outBounce); // the name most other libraries use
     expect(api.get(undefined)(0.5)).toBeCloseTo(EASES.outCubic(0.5), 9);
     expect(api.get('inQuad')(0.5)).toBeCloseTo(0.25, 9);
     expect(api.steps(2)(0.6)).toBe(0.5);

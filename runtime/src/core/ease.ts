@@ -298,6 +298,8 @@ export function resolveEase(e: Ease | undefined | null, fallback: EaseFn, warn?:
 /** Build the CV.ease namespace. `defaultEase` is consulted on every get(undefined). */
 export function createEaseApi(defaultEase: () => EaseFn, warn: WarnFn): EaseApi {
   const api: Record<string, unknown> = { ...EASES };
+  // The names most other libraries use: CV.ease.easeOutBack(t).
+  for (const name of EASE_NAMES) if (name !== 'linear') api[`ease${name[0].toUpperCase()}${name.slice(1)}`] = EASES[name];
   api.get = (e: Ease | undefined) => (e === undefined || e === null ? defaultEase() : resolveEase(e, defaultEase(), warn));
   api.spring = spring;
   api.steps = (n: number) => steps(n);

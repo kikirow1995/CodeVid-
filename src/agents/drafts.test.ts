@@ -44,7 +44,8 @@ describe('sanitizeDraft', () => {
 
   it('checks code, style and template content', () => {
     expect(sanitizeDraft({ ...base, kind: 'code', content: 'const x = 1;' }).ok).toBe(false);
-    expect(sanitizeDraft({ ...base, kind: 'code', content: 'function (text) { return CV.text(text); }' }).ok).toBe(true);
+    expect(sanitizeDraft({ ...base, kind: 'code', content: 'function (text) { return CV.text.create(text); }' }).ok).toBe(true);
+    expect(sanitizeDraft({ ...base, kind: 'code', content: 'function (text) {\n  return CV.text(text);\n}' })).toMatchObject({ ok: false, error: expect.stringMatching(/line 2: CV\.text is not a function: it has create\(\)/) });
     expect(sanitizeDraft({ ...base, kind: 'style', content: '["#fff"]' }).ok).toBe(false);
     expect(sanitizeDraft({ ...base, kind: 'style', content: '{"palette": ["#fff"]}' }).ok).toBe(true);
     expect(sanitizeDraft({ ...base, kind: 'template', files: { 'main.js': 'x' } })).toMatchObject({ ok: false, error: expect.stringContaining('index.html') });

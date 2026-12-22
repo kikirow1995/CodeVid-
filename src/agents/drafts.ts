@@ -4,6 +4,7 @@
  * act on. The service still runs its own validation (syntax, example run, dedupe).
  */
 import { parseExpressionAt } from 'acorn';
+import { checkFile } from './lint';
 import type { ShortcutDraft } from '../services';
 import type { ShortcutKind } from '../types';
 import { normalizePath } from './paths';
@@ -68,6 +69,9 @@ export function sanitizeDraft(raw: unknown, secrets: string[] = []): DraftResult
   if (kind === 'code') {
     const err = functionExpressionError(content);
     if (err) return { ok: false, error: `content of a code shortcut must be one JavaScript function expression, e.g. "function (text, opts = {}) { … }": ${err}` };
+    // A wrong name in here would break every project that uses the shortcut later.
+    const wrong = checkFile('content.js', `(${content.replace(/;\s*$/, '')}\n)`).filter((i) => i.severity === 'error');
+    if (wrong.length) return { ok: false, error: `content uses names CV doesn't have:\n${wrong.map((i) => `- line ${i.line}: ${i.message}`).join('\n')}` };
   }
   if (kind === 'style') {
     try {

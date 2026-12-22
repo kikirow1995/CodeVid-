@@ -152,8 +152,8 @@ A display-list node (world layer by default) for games, custom scenes or CV.scen
 | `style` | `cartoon` (default; style preset may choose) · `chibi` · `flat` · `stick` · `blob` · `robot` |
 | `species` | `human` · `cat` · `dog` · `bear` · `rabbit` · `fox` · `robot` · `monster` · `alien` · `bird` (aliases: person, girl, kitten, puppy, bunny, panda, owl, wolf…) |
 | `skin` | colour (fur for animals); seeded natural palette if omitted |
-| `hair` | `{style: short long bun spiky bald curly ponytail afro mohawk, color}` — `hair:'long'` / `hairColor` also work |
-| `outfit` | `{top, bottom, shoes, accessory: none hat cap glasses scarf crown cape headphones bow}` — flat `shirt`, `pants`, `dress`, `accessory`, `hat:true` also work |
+| `hair` | `{style: short long bun spiky bald curly ponytail afro mohawk, color}` |
+| `outfit` | `{top, bottom, shoes, accessory: none hat cap glasses scarf crown cape headphones bow}` |
 | `eyes`, `outline:{color, width}`, `height` (360), `seed`, `name` | same `name`/`seed` → same look; unspecified parts vary by seed |
 
 | Member | Notes |

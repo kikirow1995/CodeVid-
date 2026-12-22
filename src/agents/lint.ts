@@ -1,10 +1,12 @@
 /**
  * Static checks for generated project scripts (acorn, no eval — the app CSP forbids it):
  * syntax errors, import/export in classic scripts, top-level names that collide across files
- * (they share one global scope, so a collision stops the second script from running), and
- * habits that break pausing/seeking/export (Math.random, setTimeout/setInterval).
+ * (they share one global scope, so a collision stops the second script from running), names and
+ * options that aren't in the CV API (api-check.ts), and habits that break pausing/seeking/export
+ * (Math.random, setTimeout/setInterval).
  */
 import { parse } from 'acorn';
+import { checkApi, type AstNode as Node } from './api-check';
 import { extensionOf } from './paths';
 
 export interface ScriptIssue {
@@ -46,7 +48,7 @@ const RESERVED: Record<string, string> = {
 /** Check one file (JS, or HTML with inline scripts). */
 export function checkFile(path: string, content: string): ScriptIssue[] {
   const issues: ScriptIssue[] = [];
-  for (const unit of scriptUnits(path, content)) issues.push(...checkUnit(unit, null));
+  for (const unit of scriptUnits(path, content)) issues.push(...checkUnit(unit, null, []));
   return issues;
 }
 
@@ -54,11 +56,16 @@ export function checkFile(path: string, content: string): ScriptIssue[] {
 export function checkProject(files: Record<string, { content: string }>): ScriptIssue[] {
   const issues: ScriptIssue[] = [];
   const names: TopLevelName[] = [];
-  for (const path of Object.keys(files).sort()) {
-    for (const unit of scriptUnits(path, files[path].content)) issues.push(...checkUnit(unit, names));
-  }
+  const units = Object.keys(files).sort().flatMap((path) => scriptUnits(path, files[path].content));
+  const added = units.flatMap((u) => addedToCV(u.code));
+  for (const unit of units) issues.push(...checkUnit(unit, names, added));
   issues.push(...collisions(names));
   return issues;
+}
+
+/** Names the project puts on CV itself (`CV.score = …`), so its other files may use them. */
+function addedToCV(code: string): string[] {
+  return [...code.matchAll(/\bCV(?:\.[\w$]+)*\.([\w$]+)\s*=(?![=>])/g)].map((m) => m[1]);
 }
 
 export function formatIssue(i: ScriptIssue): string {
@@ -91,9 +98,7 @@ function countNewlines(s: string, end: number): number {
   return n;
 }
 
-type Node = { type: string; loc?: { start: { line: number; column: number } }; [k: string]: unknown };
-
-function checkUnit(unit: ScriptUnit, names: TopLevelName[] | null): ScriptIssue[] {
+function checkUnit(unit: ScriptUnit, names: TopLevelName[] | null, added: string[]): ScriptIssue[] {
   const issues: ScriptIssue[] = [];
   let ast: Node;
   try {
@@ -113,6 +118,9 @@ function checkUnit(unit: ScriptUnit, names: TopLevelName[] | null): ScriptIssue[
   if (!unit.module) {
     const body = (ast.body as Node[]) ?? [];
     for (const stmt of body) collectTopLevel(stmt, unit, names, issues);
+  }
+  for (const { node, message, severity } of checkApi(ast, { added })) {
+    issues.push({ file: unit.file, line: (node.loc?.start.line ?? 1) + unit.lineOffset, column: (node.loc?.start.column ?? 0) + 1, message, severity });
   }
   scanHabits(ast, unit, issues);
   return issues;

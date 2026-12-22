@@ -21,7 +21,7 @@ import {
 import { utf8Bytes } from './util';
 
 const INDEX_HTML = '<!doctype html>\n<html>\n<head><meta charset="utf-8"></head>\n<body>\n<script src="main.js"></script>\n</body>\n</html>\n';
-const MAIN_JS = "CV.start(async () => {\n  const title = CV.text('NEON DRIVE', { size: 160 });\n  title.opacity = 1;\n});\n";
+const MAIN_JS = "CV.start(async () => {\n  const title = CV.text.create('NEON DRIVE', { size: 160 });\n  title.alpha = 1;\n});\n";
 const NEEDS = { threeD: false, game: false, voice: false, music: true, sfx: true, realisticMedia: false };
 const API_KEY = 'sk-ant-test-key-0123456789';
 
@@ -541,7 +541,7 @@ describe('orchestrator: cancellation', () => {
 });
 
 describe('orchestrator: media jobs', () => {
-  const MAIN_WITH_ASSET = "CV.start(async () => {\n  CV.draw.image('neon-city.png', { fit: 'cover' });\n});\n";
+  const MAIN_WITH_ASSET = "CV.start(async () => {\n  CV.draw.image('neon-city.png', 0, 0, 1920, 1080, { fit: 'cover' });\n});\n";
 
   it('starts generation in the background, waits for it before testing and finishes the asset', async () => {
     const project = makeProject();
@@ -645,7 +645,7 @@ describe('orchestrator: media jobs', () => {
 describe('orchestrator: Claude-account mode (inline protocol)', () => {
   it('applies streamed FILE blocks and continues a cut-off answer', async () => {
     const project = makeProject();
-    const part1 = `I'll build a neon title.\n=====FILE: index.html=====\n${INDEX_HTML}=====END FILE=====\n=====FILE: main.js=====\nCV.start(async () => {\n  const t = CV.text('NEON`;
+    const part1 = `I'll build a neon title.\n=====FILE: index.html=====\n${INDEX_HTML}=====END FILE=====\n=====FILE: main.js=====\nCV.start(async () => {\n  const t = CV.text.create('NEON`;
     const part2 = `Continuing.\n=====FILE: main.js=====\n${MAIN_JS}=====END FILE=====\nYour neon title is ready.`;
     const connection = new FakeConnection(APP_CAPS, (spec, n) => playInline(spec, n === 1 ? part1 : part2, n === 1 ? { stopReason: 'max_tokens' } : {}), answers());
     const h = makeHarness({ project, connection });
@@ -687,7 +687,7 @@ describe('orchestrator: Claude-account mode (inline protocol)', () => {
 
   it('skips SHORTCUT blocks when learning from builds is off', async () => {
     const project = makeProject();
-    const shortcut = { name: 'neonTitle', kind: 'code', title: 'Neon title', description: 'A glowing title.', whenToUse: 'Neon titles.', tags: ['text'], content: 'function (text, opts = {}) { return CV.text(text, opts); }' };
+    const shortcut = { name: 'neonTitle', kind: 'code', title: 'Neon title', description: 'A glowing title.', whenToUse: 'Neon titles.', tags: ['text'], content: 'function (text, opts = {}) { return CV.text.create(text, opts); }' };
     const answer = `=====FILE: index.html=====\n${INDEX_HTML}=====END FILE=====\n=====FILE: main.js=====\n${MAIN_JS}=====END FILE=====\n=====SHORTCUT=====\n${JSON.stringify(shortcut)}\n=====END SHORTCUT=====\nYour neon title is ready.`;
     const connection = new FakeConnection(APP_CAPS, (spec) => playInline(spec, answer), answers());
     const off = makeHarness({ project, connection, settings: makeSettings({ learning: { autoLearn: false } }) });

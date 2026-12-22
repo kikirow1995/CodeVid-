@@ -123,7 +123,7 @@ px/deg as CSS transform, other keys as `style` with `px` added). A target missin
 `CV.ease.<name>(t)` for all 31 names: `linear` and `in/out/inOut` × `Quad Cubic Quart Quint Sine Expo
 Circ Back Elastic Bounce`. `CV.ease.get(e)` resolves a name or function (unknown → warning + default).
 `CV.ease.spring(stiffness = 100, damping = 10)` (settles exactly at 1), `steps(n)`, `bezier(x1, y1, x2, y2)`,
-`CV.ease.names`. Names from other libraries also work anywhere an ease is accepted: `'power2.out'`,
+`CV.ease.names`. `CV.ease.easeOutBack(t)` is the same as `outBack`, and names from other libraries work anywhere an ease is accepted: `'power2.out'`,
 `'back.out(1.7)'`, `'elastic.out(1, 0.3)'`, `'easeInOutCubic'`, `'ease-in-out'`, `'cubic-bezier(…)'`,
 `'steps(4)'`, `'Quadratic.InOut'`, `'sine.in'`, `'spring(120, 12)'`.
 
