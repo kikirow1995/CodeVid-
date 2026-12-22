@@ -512,7 +512,7 @@ describe('runs', () => {
     settings.value = { ...settings.value, connection: { mode: 'api', apiKey: GOOD_KEY }, run: { ...settings.value.run, effort: 'high' } };
     const p = await actions.createProject({ kind: 'video' });
     await actions.openProject(p.id);
-    actions.navigate({ name: 'studio', projectId: p.id });
+    actions.navigate({ name: 'studio', projectId: p.id, tab: 'code' });
     const runId = await actions.startRun({ prompt: '  a neon city  ', aspect: '9:16', prefs: { agents: 3 } });
     expect(runId).toBe('run-1');
     const started = orch.started[0];
@@ -530,6 +530,14 @@ describe('runs', () => {
     expect(runs.value['run-1'].status).toBe('done');
     expect(messages()).toContain('Built a neon city.');
     expect((await storage.getRuns(p.id))[0].status).toBe('done');
+
+    // The Chat tab shows the result itself.
+    clearToasts();
+    actions.navigate({ name: 'studio', projectId: p.id });
+    await actions.startRun({ prompt: 'more neon' });
+    orch.started[1].finish('done', { summary: 'Added more neon.' });
+    await settle();
+    expect(messages()).toEqual([]);
   });
 
   it('a double tap starts one run, not two', async () => {
@@ -695,6 +703,13 @@ describe('media & exports', () => {
     expect(messages().some((m) => m.includes('Your video is ready'))).toBe(true);
     await actions.saveFile(job.result!.blob, job.result!.filename);
     expect(messages().some((m) => m.includes('Your video is ready'))).toBe(false);
+
+    // No notice while the export sheet shows the finished video (and nothing extra reaches the recorder).
+    preview.record.mockResolvedValueOnce({ blob: new Blob(['mp4'], { type: 'video/mp4' }), mime: 'video/mp4', duration: 3, width: 2, height: 2 });
+    await actions.exportVideo(p.id, { watching: () => true });
+    expect(exportJobs.value.filter((j) => j.status === 'done')).toHaveLength(2);
+    expect(messages().some((m) => m.includes('Your video is ready'))).toBe(false);
+    expect(preview.record.mock.calls.at(-1)![1]).not.toHaveProperty('watching');
 
     preview.record.mockResolvedValueOnce({ blob: new Blob(['v'], { type: 'video/quicktime' }), mime: 'video/quicktime', duration: 1, width: 2, height: 2, audio: 'included', speechMissing: true });
     await actions.exportVideo(p.id, {});

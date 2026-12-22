@@ -1,5 +1,5 @@
 /** Export: a video (smooth or real-time), a standalone HTML file, or the project file. */
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Clapperboard, Download, FileCode2, Gauge, Package, Share, Timer, TriangleExclamationPoint, VolumeX, X } from 'lucide-preact';
 import type { ID, Project } from '../../../types';
 import { actions } from '../../../app/actions';
@@ -12,7 +12,6 @@ import {
   canEncodeAudio,
   canRealtimeExport,
   canSmoothExport,
-  canWriteMp4,
   estimateBytes,
   etaLabel,
   exportDims,
@@ -20,11 +19,13 @@ import {
   formatName,
   loadExportPrefs,
   missingSound,
+  mp4Support,
   saveExportPrefs,
   type ExportContainer,
   type ExportFps,
   type ExportMethod,
   type ExportPrefs,
+  type Mp4Support,
   type Quality,
 } from './export-utils';
 import './export.css';
@@ -44,6 +45,8 @@ function ExportSheet({ projectId, onClose }: { projectId: ID; onClose(): void })
   const project = p && p.id === projectId ? p : null;
   const jobs = exportJobs.value;
   const [dismissed, setDismissed] = useState<Set<ID>>(() => new Set());
+  const open = useRef(true);
+  useEffect(() => () => void (open.current = false), []);
   const video = latestJob(jobs, projectId, 'video');
   const featured = video && !dismissed.has(video.id) && video.status !== 'cancelled' ? video : undefined;
   const html = latestJob(jobs, projectId, 'html');
@@ -62,7 +65,7 @@ function ExportSheet({ projectId, onClose }: { projectId: ID; onClose(): void })
       ) : featured?.status === 'done' && featured.result ? (
         <ExportResult job={featured} onAnother={() => setDismissed(new Set(dismissed).add(featured.id))} onClose={onClose} />
       ) : (
-        <VideoForm project={project} failed={featured?.status === 'error' ? featured : undefined} cancelled={video?.status === 'cancelled'} />
+        <VideoForm project={project} failed={featured?.status === 'error' ? featured : undefined} cancelled={video?.status === 'cancelled'} watching={() => open.current} />
       )}
 
       {recent.length > 0 && (
@@ -144,7 +147,7 @@ const FORMAT_OPTIONS: { value: ExportContainer; label: string }[] = [
   { value: 'webm', label: 'WebM' },
 ];
 
-function VideoForm({ project, failed, cancelled }: { project: Project; failed?: ExportJob; cancelled?: boolean }) {
+function VideoForm({ project, failed, cancelled, watching }: { project: Project; failed?: ExportJob; cancelled?: boolean; watching(): boolean }) {
   const [prefs, setPrefs] = useState<ExportPrefs>(loadExportPrefs);
   const smoothOk = useMemo(canSmoothExport, []);
   const realtimeOk = useMemo(canRealtimeExport, []);
@@ -155,17 +158,19 @@ function VideoForm({ project, failed, cancelled }: { project: Project; failed?: 
   const duration = useProject && timeline > 0 ? timeline : custom;
   const dims = exportDims(project.aspect, prefs.quality);
   const uses = previewState.value?.info?.uses;
-  const [mp4, setMp4] = useState<boolean | null>(null);
+  // Until the preview reports, assume the piece makes sound: most do.
+  const sound = prefs.includeAudio && uses?.audio !== false;
+  const [mp4, setMp4] = useState<Mp4Support | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
     setMp4(null);
-    canWriteMp4(method, dims, prefs.fps).then((ok) => alive && setMp4(ok));
+    void mp4Support({ method, dims, fps: prefs.fps, sound }).then((support) => alive && setMp4(support));
     return () => {
       alive = false;
     };
-  }, [method, dims.width, dims.height, prefs.fps]);
+  }, [method, dims.width, dims.height, prefs.fps, sound]);
 
   const set = <K extends keyof ExportPrefs>(key: K, value: ExportPrefs[K]) => {
     const next = { ...prefs, [key]: value };
@@ -187,6 +192,7 @@ function VideoForm({ project, failed, cancelled }: { project: Project; failed?: 
             duration,
             includeAudio: prefs.includeAudio,
             container: prefs.container,
+            watching,
           });
         } finally {
           setBusy(false);
@@ -200,7 +206,7 @@ function VideoForm({ project, failed, cancelled }: { project: Project; failed?: 
     container: prefs.container,
     method,
     mp4,
-    mov: method === 'smooth' && prefs.includeAudio && !!uses?.audio && !canEncodeAudio(),
+    mov: method === 'smooth' && sound && !canEncodeAudio(),
     inClaudeApp: inClaudeApp.value,
     realtimeOk,
   });

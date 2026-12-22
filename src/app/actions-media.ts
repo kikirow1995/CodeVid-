@@ -82,7 +82,7 @@ export function mediaActions(self: AppActions): MediaActions {
   };
 
   return {
-    async exportVideo(projectId, opts) {
+    async exportVideo(projectId, { watching, ...opts }) {
       const project = await loadProject(projectId);
       if (!project) return;
       if (!Object.keys(project.files).length) {
@@ -125,6 +125,7 @@ export function mediaActions(self: AppActions): MediaActions {
         const url = URL.createObjectURL(result.blob);
         patchJob(job.id, { status: 'done', progress: 1, stage: 'Done', result: { ...result, url, filename } });
         self.haptic('success');
+        if (watching?.()) return;
         const silent = result.audio === 'unsupported' ? ', but it has no sound' : result.speechMissing ? ', but without the narration' : '';
         const message = `Your video is ready${silent} (${formatBytes(result.blob.size)}).`;
         readyMessages.set(result.blob, message);

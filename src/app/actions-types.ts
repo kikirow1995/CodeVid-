@@ -99,8 +99,11 @@ export interface AppActions {
   runsFor(projectId: ID): RunState[];
 
   // ── media & exports
-  /** Export a video; progress in state.exportJobs; the result is offered to save/share. */
-  exportVideo(projectId: ID, opts: RecordOptions & { container?: 'auto' | 'mp4' | 'webm' }): Promise<void>;
+  /**
+   * Export a video; progress in state.exportJobs; a notice offers to save/share the result, unless
+   * `watching()` says the caller still shows the export itself.
+   */
+  exportVideo(projectId: ID, opts: RecordOptions & { container?: 'auto' | 'mp4' | 'webm'; watching?: () => boolean }): Promise<void>;
   cancelExport(jobId: ID): void;
   /** Export a standalone HTML file that plays anywhere. */
   exportHtml(projectId: ID): Promise<void>;

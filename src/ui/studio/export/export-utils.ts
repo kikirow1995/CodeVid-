@@ -88,26 +88,40 @@ export function canRealtimeExport(): boolean {
   return typeof (globalThis as { MediaRecorder?: unknown }).MediaRecorder === 'function';
 }
 
-type EncoderLike = { isConfigSupported(cfg: { codec: string; width: number; height: number; framerate?: number }): Promise<{ supported?: boolean }> };
+type EncoderLike<C> = { isConfigSupported(cfg: C): Promise<{ supported?: boolean }> };
+type VideoConfig = { codec: string; width: number; height: number; framerate?: number };
+type AudioConfig = { codec: string; sampleRate: number; numberOfChannels: number; bitrate?: number };
 type RecorderLike = { isTypeSupported(type: string): boolean };
 
-/** Whether this browser can write MP4 with the chosen method (resolves false on any doubt). */
-export async function canWriteMp4(method: ExportMethod, dims: { width: number; height: number }, fps: number): Promise<boolean> {
+/** An MP4 from this browser: 'full' plays everywhere, 'opus' has sound some iPhones and apps can't play, 'none' = no MP4. */
+export type Mp4Support = 'full' | 'opus' | 'none';
+
+async function encodesH264(dims: { width: number; height: number }, fps: number): Promise<boolean> {
+  const enc = (globalThis as { VideoEncoder?: EncoderLike<VideoConfig> }).VideoEncoder;
+  if (!enc?.isConfigSupported) return false;
+  for (const codec of ['avc1.640033', 'avc1.4d0033', 'avc1.42003e']) {
+    if ((await enc.isConfigSupported({ codec, width: dims.width, height: dims.height, framerate: fps })).supported) return true;
+  }
+  return false;
+}
+
+async function encodesAac(): Promise<boolean> {
+  const enc = (globalThis as { AudioEncoder?: EncoderLike<AudioConfig> }).AudioEncoder;
+  return !!enc?.isConfigSupported && !!(await enc.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 48_000, numberOfChannels: 2, bitrate: 160_000 })).supported;
+}
+
+/** What an MP4 made with this method is like ('none' on any doubt). */
+export async function mp4Support(o: { method: ExportMethod; dims: { width: number; height: number }; fps: number; sound: boolean }): Promise<Mp4Support> {
   try {
-    if (method === 'smooth') {
-      const enc = (globalThis as { VideoEncoder?: EncoderLike }).VideoEncoder;
-      if (!enc?.isConfigSupported) return false;
-      for (const codec of ['avc1.640033', 'avc1.4d0033', 'avc1.42003e']) {
-        const res = await enc.isConfigSupported({ codec, width: dims.width, height: dims.height, framerate: fps });
-        if (res?.supported) return true;
-      }
-      return false;
+    if (o.method === 'realtime') {
+      const rec = (globalThis as { MediaRecorder?: RecorderLike }).MediaRecorder;
+      if (rec?.isTypeSupported?.(`video/mp4;codecs=avc1.640028${o.sound ? ',mp4a.40.2' : ''}`)) return 'full';
+      // Anything else it records is converted, which takes the same encoders as Smooth.
     }
-    const rec = (globalThis as { MediaRecorder?: RecorderLike }).MediaRecorder;
-    if (!rec?.isTypeSupported) return false;
-    return ['video/mp4;codecs=avc1', 'video/mp4;codecs=avc1.42E01E', 'video/mp4'].some((t) => rec.isTypeSupported(t));
+    if (!(await encodesH264(o.dims, o.fps))) return 'none';
+    return !o.sound || (await encodesAac()) ? 'full' : 'opus';
   } catch {
-    return false;
+    return 'none';
   }
 }
 
@@ -128,15 +142,15 @@ export function missingSound(r: Pick<RecordResult, 'audio' | 'speechMissing' | '
 export function formatHint(o: {
   container: ExportContainer;
   method: ExportMethod;
-  /** Whether MP4 can be written this way (null: not known yet). */
-  mp4: boolean | null;
+  /** What an MP4 is like here (null: not known yet). */
+  mp4: Mp4Support | null;
   /** Smooth export with sound where the browser can't encode audio: a MOV file (older iPhones). */
   mov: boolean;
   inClaudeApp: boolean;
   realtimeOk: boolean;
 }): string {
   if (o.container === 'webm') return 'WebM is smaller but some apps (and iPhones) can’t play it.';
-  if (o.mp4 === false) {
+  if (o.mp4 === 'none') {
     return o.container === 'mp4'
       ? 'This browser can’t write MP4 with this method. Try the other method, or pick Auto to get WebM.'
       : 'This browser can’t write MP4 here, so you’ll get WebM.';
@@ -145,6 +159,11 @@ export function formatHint(o: {
     return `With sound, Smooth writes a MOV file on this device, and Claude can’t save those. ${o.realtimeOk ? 'Pick Real-time to get an MP4.' : 'Turn off “Include audio”, or export with CodeVid open in your browser.'}`;
   }
   if (o.mov) return 'With sound, this browser writes a MOV file. Photos and most apps open it.';
+  if (o.mp4 === 'opus') {
+    return o.container === 'auto' && o.method === 'smooth'
+      ? 'With sound, this browser can’t write an MP4 that plays everywhere, so you’ll get WebM.'
+      : 'This browser can’t write the usual MP4 sound, so the video may play silently on some iPhones and apps.';
+  }
   return 'MP4 plays everywhere and is best for sharing.';
 }
 

@@ -101,7 +101,9 @@ export function runActions(self: AppActions): RunActions {
     const open = here ? undefined : { label: 'Open', run: () => self.navigate({ name: 'studio', projectId: final.projectId }) };
     if (final.status === 'done') {
       const what = final.decision ? kindNoun(final.decision.kind) : 'project';
-      self.toast(here ? summaryHeadline(final.summary) || `Your ${what} is ready.` : `“${title}” is ready.`, 'success', { action: open });
+      // The Chat tab shows the result itself; a notice would only cover the preview above it.
+      const inChat = here && (r.tab ?? 'chat') === 'chat';
+      if (!inChat) self.toast(here ? summaryHeadline(final.summary) || `Your ${what} is ready.` : `“${title}” is ready.`, 'success', { action: open });
       self.haptic('success');
       void askForPersistence();
     } else if (final.status === 'error') {
